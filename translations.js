@@ -1,4 +1,4 @@
-// translations.js — Moduł wielojęzyczności (i18n) dla Rejestr Usterek v2.0
+// translations.js — Moduł wielojęzyczności (i18n) dla Rejestr Usterek v3.0
 // Obsługa języka polskiego (PL) i angielskiego (EN)
 
 const TRANSLATIONS = {
@@ -50,7 +50,37 @@ const TRANSLATIONS = {
       tileDocsDesc: "Schematy PDF i dokumentacja urządzeń projektu",
       tileSummDesc: "Spis złączy z pinoutem, bezpieczniki i przekaźniki",
       tileAuditDesc: "Błędy i braki w danych schematu projektu",
-      tileReworksDesc: "Reworki wiązki dla wybranego projektu"
+      tileReworksDesc: "Reworki wiązki dla wybranego projektu",
+      tileUnits: "Lista usterek",
+      tileUnitsTitle: "Lista usterek egzemplarza ambulansu — do druku",
+      tileUnitsDesc: "Usterki przypisane do egzemplarza — wydruk do podpisu i eksport dla jakości"
+    },
+    ulist: {
+      title: "Lista usterek egzemplarza",
+      subtitle: "Usterki przypisane do konkretnego ambulansu — wydruk do podpisu",
+      show: "Pokaż",
+      print: "Drukuj",
+      export: "Eksport CSV",
+      emptyHint: "Wpisz numer egzemplarza (np. PS011871-236) — nowa lista utworzy się przy pierwszym wpisie.",
+      quickPh: "Opis usterki — Enter dopisuje do listy",
+      quickAdd: "Dopisz usterkę",
+      link: "Podepnij istniejącą",
+      linkSearchPh: "Szukaj usterki w rejestrze (opis, element, projekt)…",
+      noItems: "Lista pusta — dopisz usterkę lub podepnij istniejącą z rejestru.",
+      colLp: "Lp",
+      colDefect: "Brakujący element / Usterka",
+      colSol: "Rozwiązanie",
+      colRepaired: "Data naprawy",
+      colNote: "Uwagi",
+      openDefect: "Otwórz usterkę",
+      unlink: "Odepnij od egzemplarza (usterka zostaje w rejestrze)",
+      unlinkConfirm: "Odpiąć tę usterkę od egzemplarza? Usterka zostanie w rejestrze.",
+      hasSol: "{n} wariant(y)",
+      noSol: "wymaga rozwiązania",
+      noResults: "Brak pasujących usterek",
+      alreadyLinked: "Ta usterka jest już na liście tego egzemplarza",
+      loadError: "Nie udało się wczytać listy usterek",
+      addError: "Operacja nie powiodła się"
     },
     status: {
       open: "Oczekuje na wariant",
@@ -1590,7 +1620,37 @@ const TRANSLATIONS = {
       tileDocsDesc: "PDF schematics and project device documentation",
       tileSummDesc: "Connector list with pinouts, fuses and relays",
       tileAuditDesc: "Errors and gaps in the project's schematic data",
-      tileReworksDesc: "Harness reworks for the selected project"
+      tileReworksDesc: "Harness reworks for the selected project",
+      tileUnits: "Defect list",
+      tileUnitsTitle: "Vehicle unit defect list — printable",
+      tileUnitsDesc: "Defects assigned to a vehicle unit — signature printout and quality export"
+    },
+    ulist: {
+      title: "Vehicle unit defect list",
+      subtitle: "Defects assigned to a specific vehicle — signature printout",
+      show: "Show",
+      print: "Print",
+      export: "Export CSV",
+      emptyHint: "Enter a unit number (e.g. PS011871-236) — a new list is created with the first entry.",
+      quickPh: "Defect description — Enter adds it to the list",
+      quickAdd: "Add defect",
+      link: "Link existing",
+      linkSearchPh: "Search the defect register (description, element, project)…",
+      noItems: "List is empty — add a defect or link an existing one.",
+      colLp: "No.",
+      colDefect: "Missing item / Defect",
+      colSol: "Solution",
+      colRepaired: "Repair date",
+      colNote: "Notes",
+      openDefect: "Open defect",
+      unlink: "Unlink from this unit (defect stays in the register)",
+      unlinkConfirm: "Unlink this defect from the unit? The defect stays in the register.",
+      hasSol: "{n} variant(s)",
+      noSol: "needs a solution",
+      noResults: "No matching defects",
+      alreadyLinked: "This defect is already on this unit's list",
+      loadError: "Failed to load the defect list",
+      addError: "Operation failed"
     },
     status: {
       open: "Pending solution",
@@ -3129,7 +3189,37 @@ const TRANSLATIONS = {
       tileDocsDesc: "PDF-Schaltpläne und Gerätedokumentation des Projekts",
       tileSummDesc: "Steckerliste mit Pinbelegungen, Sicherungen und Relais",
       tileAuditDesc: "Fehler und Lücken in den Schaltplandaten des Projekts",
-      tileReworksDesc: "Kabelbaum-Reworks für das ausgewählte Projekt"
+      tileReworksDesc: "Kabelbaum-Reworks für das ausgewählte Projekt",
+      tileUnits: "Mängelliste",
+      tileUnitsTitle: "Mängelliste des Fahrzeugs — druckbar",
+      tileUnitsDesc: "Dem Fahrzeug zugeordnete Mängel — Unterschrift-Ausdruck und Qualitätsexport"
+    },
+    ulist: {
+      title: "Mängelliste des Fahrzeugs",
+      subtitle: "Dem Fahrzeug zugeordnete Mängel — Unterschrift-Ausdruck",
+      show: "Anzeigen",
+      print: "Drucken",
+      export: "CSV exportieren",
+      emptyHint: "Fahrzeugnummer eingeben (z. B. PS011871-236) — eine neue Liste entsteht beim ersten Eintrag.",
+      quickPh: "Mangelbeschreibung — Enter fügt sie der Liste hinzu",
+      quickAdd: "Mangel hinzufügen",
+      link: "Vorhandenen verknüpfen",
+      linkSearchPh: "Mängel im Register suchen (Beschreibung, Element, Projekt)…",
+      noItems: "Liste ist leer — Mangel hinzufügen oder vorhandenen verknüpfen.",
+      colLp: "Nr.",
+      colDefect: "Fehlendes Teil / Mangel",
+      colSol: "Lösung",
+      colRepaired: "Reparaturdatum",
+      colNote: "Bemerkungen",
+      openDefect: "Mangel öffnen",
+      unlink: "Vom Fahrzeug lösen (Mangel bleibt im Register)",
+      unlinkConfirm: "Diesen Mangel vom Fahrzeug lösen? Er bleibt im Register.",
+      hasSol: "{n} Variante(n)",
+      noSol: "benötigt eine Lösung",
+      noResults: "Keine passenden Mängel",
+      alreadyLinked: "Dieser Mangel steht bereits auf der Liste",
+      loadError: "Mängelliste konnte nicht geladen werden",
+      addError: "Vorgang fehlgeschlagen"
     },
     status: {
       open: "Wartet auf Lösung",
@@ -4928,7 +5018,7 @@ function applyLanguage(lang = CURRENT_LANG) {
   });
 
   // 6. Odświeżenie dynamicznych komponentów
-  const pageTitle = `${t('nav.appName')} v2.0 - ${t('nav.appSubtitle')}`;
+  const pageTitle = `${t('nav.appName')} v3.0 - ${t('nav.appSubtitle')}`;
   document.title = pageTitle;
   if (window.pywebview && window.pywebview.api && window.pywebview.api.set_title) {
     try { window.pywebview.api.set_title(pageTitle); } catch(e) {}

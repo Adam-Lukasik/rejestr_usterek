@@ -737,6 +737,22 @@ def init_db():
         cursor.execute("ALTER TABLE solutions ADD COLUMN updated_at TEXT")
         cursor.execute("UPDATE solutions SET updated_at = created WHERE updated_at IS NULL")
 
+    # 8b. Listy usterek egzemplarzy pojazdów (np. PS011871-236):
+    # powiązanie usterka ↔ ambulans. Jedna usterka może dotyczyć wielu
+    # egzemplarzy; stan naprawy i uwagi są per egzemplarz.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS defect_units (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            record_id TEXT NOT NULL,
+            unit_code TEXT NOT NULL,
+            note TEXT DEFAULT '',
+            repaired_at TEXT DEFAULT '',
+            created TEXT,
+            created_by TEXT,
+            UNIQUE(record_id, unit_code)
+        )
+    """)
+
     # 9. Zdjęcia przypisane do wariantu rozwiązania
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS solution_photos (
@@ -2077,10 +2093,190 @@ def delete_record(rec_id):
     cursor.execute("DELETE FROM records WHERE id=?", (rec_id,))
     cursor.execute("DELETE FROM photos WHERE record_id=?", (rec_id,))
     cursor.execute("DELETE FROM documents WHERE record_id=?", (rec_id,))
+    cursor.execute("DELETE FROM defect_units WHERE record_id=?", (rec_id,))
     conn.commit()
     checkpoint_wal(conn)
     conn.close()
     return jsonify({"status": "ok"})
+
+
+# ── Listy usterek egzemplarzy pojazdów (unit defect lists) ──────────────
+
+_UNIT_CODE_RE = re.compile(r"^[A-Za-z0-9\-_/# ]{2,40}$")
+
+
+def _unit_code_ok(code):
+    code = (code or "").strip().upper()
+    return code if _UNIT_CODE_RE.match(code) else ""
+
+
+@app.route("/api/unit-lists", methods=["GET"])
+def api_unit_lists():
+    """Znane numery egzemplarzy (unit_code) — opcjonalnie filtr po prefiksie PS."""
+    prefix = (request.args.get("ps") or "").strip().upper()
+    conn = get_db_connection()
+    rows = conn.execute(
+        "SELECT unit_code, COUNT(*) AS n, MAX(created) AS last_created "
+        "FROM defect_units GROUP BY unit_code ORDER BY last_created DESC").fetchall()
+    conn.close()
+    out = [dict(r) for r in rows
+           if not prefix or r["unit_code"].upper().startswith(prefix)]
+    return jsonify(out)
+
+
+@app.route("/api/unit-lists/<unit_code>", methods=["GET"])
+def api_unit_list_get(unit_code):
+    code = _unit_code_ok(unit_code)
+    if not code:
+        return jsonify({"error": smsg("fieldRequired", v="unit_code")}), 400
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT du.id AS entry_id, du.unit_code, du.note AS unit_note,
+               du.repaired_at, du.created AS linked_at, du.created_by AS linked_by,
+               r.id AS record_id, r.opisProblem, r.opisNaprawa, r.element,
+               r.typ, r.projekt, r.klient, r.model, r.status, r.created,
+               (SELECT COUNT(*) FROM solutions s WHERE s.record_id = r.id) AS solutions_count
+        FROM defect_units du
+        JOIN records r ON r.id = du.record_id
+        WHERE du.unit_code = ?
+        ORDER BY du.id
+    """, (code,)).fetchall()
+    conn.close()
+    return jsonify({"unit_code": code, "items": [dict(r) for r in rows]})
+
+
+@app.route("/api/unit-lists/<unit_code>/entries", methods=["POST"])
+def api_unit_list_add(unit_code):
+    """Szybkie dodanie: nowa usterka + przypięcie do egzemplarza."""
+    code = _unit_code_ok(unit_code)
+    data = request.get_json() or {}
+    if not code or not (data.get("opisProblem") or "").strip():
+        return jsonify({"error": smsg("fieldRequired", v="opisProblem")}), 400
+
+    lang = _app_lang()
+    opis_prob, opis_prob_en, opis_prob_de = _sync_lang_fields(
+        data.get("opisProblem", ""), lang)
+    rec_id = str(_uuid.uuid4())
+    now = _dt.now().isoformat(timespec="seconds")
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO records (id, created, klient, model, projekt, vin, typ,
+            element, opisProblem, opisNaprawa, status, created_by,
+            opisProblem_en, opisNaprawa_en, opisProblem_de, opisNaprawa_de, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
+    """, (rec_id, now, data.get("klient", ""), data.get("model", ""),
+          data.get("projekt", ""), data.get("vin", ""),
+          data.get("typ", ""), data.get("element", ""),
+          opis_prob, "", data.get("created_by", ""),
+          opis_prob_en, "", opis_prob_de, "", now))
+    cur.execute("""
+        INSERT INTO defect_units (record_id, unit_code, note, created, created_by)
+        VALUES (?, ?, ?, ?, ?)
+    """, (rec_id, code, (data.get("note") or "").strip(), now,
+          data.get("created_by", "")))
+    conn.commit()
+    checkpoint_wal(conn)
+    conn.close()
+    return jsonify({"status": "ok", "record_id": rec_id}), 201
+
+
+@app.route("/api/unit-lists/<unit_code>/link", methods=["POST"])
+def api_unit_list_link(unit_code):
+    """Przypięcie istniejącej usterki do egzemplarza."""
+    code = _unit_code_ok(unit_code)
+    data = request.get_json() or {}
+    rec_id = (data.get("record_id") or "").strip()
+    if not code or not rec_id:
+        return jsonify({"error": smsg("fieldRequired", v="record_id")}), 400
+    conn = get_db_connection()
+    cur = conn.cursor()
+    if not cur.execute("SELECT 1 FROM records WHERE id=?", (rec_id,)).fetchone():
+        conn.close()
+        return jsonify({"error": "record not found"}), 404
+    try:
+        cur.execute("""
+            INSERT INTO defect_units (record_id, unit_code, note, created, created_by)
+            VALUES (?, ?, ?, ?, ?)
+        """, (rec_id, code, (data.get("note") or "").strip(),
+              _dt.now().isoformat(timespec="seconds"),
+              data.get("created_by", "")))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        return jsonify({"error": "already linked", "status": "duplicate"}), 409
+    checkpoint_wal(conn)
+    conn.close()
+    return jsonify({"status": "ok"}), 201
+
+
+@app.route("/api/unit-entries/<int:entry_id>", methods=["PATCH"])
+def api_unit_entry_patch(entry_id):
+    """Aktualizacja uwag / daty naprawy pozycji listy."""
+    data = request.get_json() or {}
+    conn = get_db_connection()
+    cur = conn.cursor()
+    sets, vals = [], []
+    if "note" in data:
+        sets.append("note = ?")
+        vals.append((data.get("note") or "").strip())
+    if "repaired_at" in data:
+        sets.append("repaired_at = ?")
+        vals.append((data.get("repaired_at") or "").strip())
+    if not sets:
+        conn.close()
+        return jsonify({"error": "nothing to update"}), 400
+    vals.append(entry_id)
+    cur.execute(f"UPDATE defect_units SET {', '.join(sets)} WHERE id = ?", vals)
+    conn.commit()
+    checkpoint_wal(conn)
+    conn.close()
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/unit-entries/<int:entry_id>", methods=["DELETE"])
+def api_unit_entry_delete(entry_id):
+    """Odpięcie usterki od egzemplarza (samej usterki nie usuwa)."""
+    conn = get_db_connection()
+    conn.execute("DELETE FROM defect_units WHERE id = ?", (entry_id,))
+    conn.commit()
+    checkpoint_wal(conn)
+    conn.close()
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/unit-lists/<unit_code>/export", methods=["GET"])
+def api_unit_list_export(unit_code):
+    """CSV listy usterek egzemplarza dla działu jakości (UTF-8 BOM, ';')."""
+    code = _unit_code_ok(unit_code)
+    if not code:
+        return jsonify({"error": "bad unit_code"}), 400
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT du.repaired_at, du.note, r.opisProblem, r.status, r.created,
+               (SELECT COUNT(*) FROM solutions s WHERE s.record_id = r.id) AS sols
+        FROM defect_units du JOIN records r ON r.id = du.record_id
+        WHERE du.unit_code = ? ORDER BY du.id
+    """, (code,)).fetchall()
+    conn.close()
+    import csv, io as _io
+    buf = _io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    lang = _app_lang()
+    headers = {"pl": ["Lp", "Usterka", "Status rozwiazania", "Warianty",
+                      "Data naprawy", "Uwagi"],
+               "en": ["No.", "Defect", "Solution status", "Variants",
+                      "Repair date", "Notes"],
+               "de": ["Nr.", "Mangel", "Lösungsstatus", "Varianten",
+                      "Reparaturdatum", "Bemerkungen"]}
+    w.writerow(headers.get(lang, headers["pl"]))
+    for i, r in enumerate(rows, 1):
+        w.writerow([i, r["opisProblem"], r["status"], r["sols"],
+                    r["repaired_at"], r["note"]])
+    data = buf.getvalue().encode("utf-8-sig")
+    return Response(data, mimetype="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="Lista_usterek_{code}.csv"'})
 
 @app.route("/api/import", methods=["POST"])
 def import_data():

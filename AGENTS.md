@@ -118,6 +118,15 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   `resolve_main_e3s` (wskazany → ta sama nazwa co aktywny PDF → jedyny → najnowszy),
   `kb_move_file` (przeniesienie do `Dokumentacje urzadzen`, czyści wskazania), `open_main_file`.
   Pliki z podfolderu `Dokumentacje urzadzen` nie zajmują slotów pdf/e3s/ctrl.
+  Lista usterek egzemplarza (widok `unit-list`, kafelek w Panelu projektu):
+  tabela `defect_units` (wiele-do-wielu usterka↔egzemplarz: record_id, unit_code
+  np. `PS011871-236`, repaired_at, note); usterka bez wpisu nie pojawia się
+  na żadnej liście; reworki produkcyjne zostają w dotychczasowym rejestrze.
+  Endpointy: `GET/POST /api/unit-lists/<code>/entries` (quick-add tworzy rekord+wpis),
+  `POST .../link` (podepnij istniejącą), `PATCH/DELETE /api/unit-entries/<id>`,
+  `GET /api/unit-lists` i `.../export` (CSV UTF-8-BOM `;`, nagłówki i18n).
+  Status wiersza: 🟢 ma wariant(y) / 🟠 wymaga rozwiązania. Wydruk: drukowany
+  sam div `unit-print` (kolumna Podpis pusta + 6 pustych wierszy).
   Menu: 3 sekcje (Codzienne/Projekt/Ustawienia). Widok `project-hub` = Panel projektu
   (kafelki: Pliki KB → `openKbManager`, Dokumenty, Spis, Kontrola, Reworki + status
   z `KB_ALERT.data`, `renderProjectHub`); podwidoki projektu bez własnych pozycji
