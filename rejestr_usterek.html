@@ -1437,12 +1437,12 @@
     #print-unit-list, #print-unit-list * {
       visibility: visible;
     }
-    #print-unit-list {
-      position: absolute;
-      left: 0;
-      top: 0;
-      width: 100%;
+    body.printing-units > *:not(#print-unit-list) {
+      display: none !important;
+    }
+    body.printing-units #print-unit-list {
       display: block !important;
+      width: 100%;
       background: #FFFFFF !important;
     }
     .print-header-banner, .print-signatures-section {
@@ -1609,6 +1609,11 @@
     <!-- Nawigacja -->
     <nav class="sidebar-nav">
       <div class="nav-section-title" data-i18n="nav.sectionDaily">Codzienne</div>
+
+      <div class="nav-item" data-view="unit-list" id="nav-unit-list" title="Listy usterek egzemplarzy ambulansów — wydruk do podpisu" data-i18n-title="nav.unitListTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+        <span data-i18n="nav.unitList">Lista usterek</span>
+      </div>
 
       <div class="nav-item active" data-view="dashboard" id="nav-dashboard" title="Rejestr usterek" data-i18n-title="nav.defects">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
@@ -1815,7 +1820,7 @@
               <div class="form-header-title" id="form-heading-text" data-i18n="ui.form.heading">Nowe zgłoszenie usterki</div>
               <div style="font-size:12px; color:var(--text-muted); margin-top:2px;" data-i18n="ui.form.subtitlePage">Wprowadź dane z kontroli jakości linii produkcyjnej</div>
             </div>
-            <button class="btn-secondary-action" onclick="switchToDashboard()" data-i18n="ui.common.backToList">✕ Wróć do listy</button>
+            <button class="btn-secondary-action" onclick="goBack()" data-i18n="ui.common.backToList">✕ Wróć do listy</button>
           </div>
 
           <form id="form-defect-submit">
@@ -1925,7 +1930,7 @@
 
             <!-- Stopka zapisu -->
             <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px; padding-top:16px; border-top:1px solid var(--border); flex-wrap:wrap; align-items:center;">
-              <button type="button" class="btn-secondary-action" onclick="switchToDashboard()" data-i18n="ui.common.cancel">Anuluj</button>
+              <button type="button" class="btn-secondary-action" onclick="goBack()" data-i18n="ui.common.cancel">Anuluj</button>
               <button type="submit" class="btn-primary-action" id="btn-submit-defect-text" style="padding:10px 20px; font-size:14px;" data-i18n="ui.form.btnSaveCheck">
                 ✓ Zapisz usterkę
               </button>
@@ -2324,26 +2329,36 @@
     <section class="view-panel" id="view-unit-list">
       <div style="padding:20px; flex:1; overflow-y:auto; max-width:1100px; margin:0 auto; width:100%;">
 
-        <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:16px 20px; margin-bottom:16px; box-shadow:var(--shadow-sm); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
-          <div style="display:flex; align-items:center; gap:12px; min-width:260px;">
-            <div style="width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,#0284c7,#0369a1); display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">🚑</div>
-            <div>
-              <h2 style="font-size:17px; font-weight:700; margin:0 0 2px 0;" data-i18n="ulist.title">Lista usterek egzemplarza</h2>
-              <p style="font-size:12px; color:var(--text-muted); margin:0;" data-i18n="ulist.subtitle">Usterki przypisane do konkretnego ambulansu — wydruk do podpisu</p>
+        <!-- PRZEGLĄD: listy egzemplarzy bieżącego projektu -->
+        <div id="unit-overview">
+          <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:16px 20px; margin-bottom:16px; box-shadow:var(--shadow-sm); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
+            <div style="display:flex; align-items:center; gap:12px; min-width:260px;">
+              <div style="width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,#0284c7,#0369a1); display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0;">🚑</div>
+              <div>
+                <h2 style="font-size:17px; font-weight:700; margin:0 0 2px 0;" data-i18n="ulist.title">Lista usterek egzemplarza</h2>
+                <p style="font-size:12px; color:var(--text-muted); margin:0;" data-i18n="ulist.subtitle">Usterki przypisane do konkretnego ambulansu — wydruk do podpisu</p>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <input id="unit-new-code" placeholder="PS011871-236" style="padding:7px 12px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--bg-card-subtle); font-size:13px; font-weight:700; color:var(--text-main); width:170px; text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault();unitSelect(this.value);}">
+              <button type="button" class="btn-primary-action" style="padding:7px 14px; font-size:12.5px;" onclick="unitSelect(document.getElementById('unit-new-code').value)">＋ <span data-i18n="ulist.newList">Nowa lista</span></button>
             </div>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <input id="unit-code-input" list="unit-code-list" placeholder="PS011871-236" style="padding:7px 12px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--bg-card-subtle); font-size:13px; font-weight:700; color:var(--text-main); width:170px; text-transform:uppercase;" onchange="unitSelect(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();unitSelect(this.value);}">
-            <datalist id="unit-code-list"></datalist>
-            <button type="button" class="btn-secondary-action" style="padding:7px 12px; font-size:12.5px;" onclick="unitSelect(document.getElementById('unit-code-input').value)">🔎 <span data-i18n="ulist.show">Pokaż</span></button>
-            <button type="button" class="btn-secondary-action" id="btn-unit-print" style="padding:7px 12px; font-size:12.5px; display:none;" onclick="unitPrint()">🖨️ <span data-i18n="ulist.print">Drukuj</span></button>
-            <button type="button" class="btn-secondary-action" id="btn-unit-export" style="padding:7px 12px; font-size:12.5px; display:none;" onclick="unitExport()">📤 <span data-i18n="ulist.export">Eksport CSV</span></button>
-          </div>
+          <div id="unit-overview-list"></div>
         </div>
 
-        <div id="unit-list-empty" style="padding:32px; text-align:center; color:var(--text-muted); font-size:13px;" data-i18n="ulist.emptyHint">Wpisz numer egzemplarza (np. PS011871-236) — nowa lista utworzy się przy pierwszym wpisie.</div>
-
-        <div id="unit-list-body" style="display:none;">
+        <!-- SZCZEGÓŁ: lista usterek wybranego egzemplarza -->
+        <div id="unit-detail" style="display:none;">
+          <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); padding:14px 18px; margin-bottom:16px; box-shadow:var(--shadow-sm); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:12px; min-width:240px;">
+              <button type="button" class="btn-secondary-action" style="padding:6px 12px; font-size:12.5px;" onclick="unitBackToOverview()">← <span data-i18n="ulist.back">Listy egzemplarzy</span></button>
+              <div id="unit-detail-code" style="font-size:17px; font-weight:800; font-family:var(--font-mono); color:var(--primary);"></div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn-secondary-action" style="padding:7px 12px; font-size:12.5px;" onclick="unitPrint()">🖨️ <span data-i18n="ulist.print">Drukuj</span></button>
+              <button type="button" class="btn-secondary-action" style="padding:7px 12px; font-size:12.5px;" onclick="unitExport()">📤 <span data-i18n="ulist.export">Eksport CSV</span></button>
+            </div>
+          </div>
 
           <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
             <input id="unit-quick-desc" placeholder="Opis usterki — Enter dopisuje do listy" data-i18n-placeholder="ulist.quickPh" style="flex:1; min-width:240px; padding:8px 12px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--bg-card); font-size:13px; color:var(--text-main);" onkeydown="if(event.key==='Enter'){event.preventDefault();unitQuickAdd();}">
@@ -2353,17 +2368,13 @@
 
           <div id="unit-link-box" style="display:none; margin-bottom:12px; padding:12px 14px; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md);">
             <input id="unit-link-search" placeholder="Szukaj usterki w rejestrze (opis, element, projekt)…" data-i18n-placeholder="ulist.linkSearchPh" style="width:100%; padding:7px 12px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--bg-card-subtle); font-size:12.5px; color:var(--text-main); margin-bottom:8px;" oninput="unitRenderLinkResults()">
-            <div id="unit-link-results" style="max-height:220px; overflow-y:auto;"></div>
+            <div id="unit-link-results" style="max-height:260px; overflow-y:auto;"></div>
           </div>
 
           <div id="unit-list-table"></div>
-
         </div>
       </div>
     </section>
-
-    <!-- Kontener wydruku listy usterek (widoczny tylko przy druku) -->
-    <div id="print-unit-list" style="display:none;"></div>
 
     <!-- ── WIDOK 7: ZESTAWIENIA ZUKEN E3 (SPIS ZŁĄCZY, BEZPIECZNIKÓW, PRZEKAŹNIKÓW PS) ── -->
     <section class="view-panel" id="view-zuken-summaries">
@@ -4293,6 +4304,8 @@ async function selectRecord(recId) {
 
 /* ── PEŁNY PODGLĄD USTERKI (MODAL / DWUKLIK / WYDRUK) ── */
 async function openDefectPreview(recId) {
+  if (!STATE._rtKeep) STATE.returnTo = null;
+  STATE._rtKeep = false;
   STATE.selectedRecordId = recId;
   renderDefectsTable();
 
@@ -5108,7 +5121,7 @@ document.getElementById('form-defect-submit').addEventListener('submit', async (
       resetDefectForm();
       await loadAllData();
       STATE.selectedRecordId = recId;
-      switchToDashboard();
+      if (!popReturn()) switchToDashboard();
       selectRecord(recId);
     }
   } catch (err) {
@@ -5589,6 +5602,24 @@ function showInlineDialog({ title, fields = [], confirmLabel = 'OK', onConfirm }
         transition:border-color 0.15s;
         outline:none;
       `;
+      el.addEventListener('focus', () => el.style.borderColor = 'var(--border-focus)');
+      el.addEventListener('blur',  () => el.style.borderColor = 'var(--border-subtle)');
+    } else if (f.type === 'select') {
+      el = document.createElement('select');
+      el.style.cssText = `
+        font-size:13.5px; padding:8px 10px;
+        border:1.5px solid var(--border-subtle); border-radius:var(--radius-sm);
+        background:var(--bg-input); color:var(--text-main);
+        font-family:var(--font-sans);
+        transition:border-color 0.15s;
+        outline:none;
+      `;
+      (f.options || []).forEach(o => {
+        const op = document.createElement('option');
+        op.value = o.value;
+        op.textContent = o.label;
+        el.appendChild(op);
+      });
       el.addEventListener('focus', () => el.style.borderColor = 'var(--border-focus)');
       el.addEventListener('blur',  () => el.style.borderColor = 'var(--border-subtle)');
     } else {
@@ -6116,40 +6147,93 @@ const KB_TYPES = [
 ];
 
 /* ── Lista usterek egzemplarza ── */
-const UNIT_STATE = { unit: '', items: [], units: [] };
+const UNIT_STATE = { unit: '', items: [], units: [], techs: [] };
 
 async function loadUnitListView() {
-  const inp = document.getElementById('unit-code-input');
-  const dl = document.getElementById('unit-code-list');
   try {
     const ps = STATE.lastSelectedPS || '';
     UNIT_STATE.units = await apiCall(`/api/unit-lists?ps=${encodeURIComponent(ps)}`);
-    if (dl) dl.innerHTML = UNIT_STATE.units.map(u =>
-      `<option value="${escapeHtml(u.unit_code)}">${escapeHtml(u.unit_code)} (${u.n})</option>`).join('');
-  } catch (e) { /* brak list — datalist pusty */ }
+    if (!UNIT_STATE.techs.length) {
+      UNIT_STATE.techs = await apiCall('/api/users/list');
+    }
+  } catch (e) { UNIT_STATE.units = []; }
   if (UNIT_STATE.unit) {
-    if (inp) inp.value = UNIT_STATE.unit;
+    unitShowDetail();
     await loadUnitList(UNIT_STATE.unit);
+  } else {
+    unitShowOverview();
   }
+}
+
+function unitShowOverview() {
+  document.getElementById('unit-overview').style.display = '';
+  document.getElementById('unit-detail').style.display = 'none';
+  renderUnitOverview();
+}
+
+function unitShowDetail() {
+  document.getElementById('unit-overview').style.display = 'none';
+  document.getElementById('unit-detail').style.display = '';
+}
+
+function unitBackToOverview() {
+  UNIT_STATE.unit = '';
+  unitShowOverview();
+}
+
+function renderUnitOverview() {
+  const box = document.getElementById('unit-overview-list');
+  if (!box) return;
+  const ps = STATE.lastSelectedPS || '';
+  const units = UNIT_STATE.units;
+  const newInput = document.getElementById('unit-new-code');
+  if (newInput && ps) {
+    let maxN = 0;
+    const re = new RegExp('^' + ps.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '-(\\d+)$');
+    units.forEach(u => { const m = re.exec(u.unit_code || ''); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); });
+    newInput.value = ps + '-' + String(maxN + 1).padStart(3, '0');
+  }
+  const head = `<div style="font-size:12px; font-weight:700; color:var(--text-muted); margin:0 0 10px 2px;">${escapeHtml(ps ? t('ulist.listsInProject', { v: ps }) : t('ulist.listsAll'))}</div>`;
+  if (!units.length) {
+    box.innerHTML = head + `<div style="padding:28px; text-align:center; color:var(--text-muted); font-size:13px; background:var(--bg-card); border:1px dashed var(--border); border-radius:var(--radius-md);">${escapeHtml(t('ulist.emptyHint'))}</div>`;
+    return;
+  }
+  box.innerHTML = head + `
+    <table style="width:100%; border-collapse:collapse; background:var(--bg-card); border-radius:var(--radius-md); overflow:hidden; border:1px solid var(--border);">
+      <thead>
+        <tr style="background:var(--bg-card-subtle); font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-muted);">
+          <th style="padding:8px 12px; text-align:left;">${t('ulist.colUnit')}</th>
+          <th style="padding:8px 12px; width:110px; text-align:center;">${t('ulist.colItems')}</th>
+          <th style="padding:8px 12px; width:130px; text-align:center;">${t('ulist.colOpen')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${units.map(u => `
+        <tr style="border-top:1px solid var(--border); cursor:pointer;" onclick="unitSelect('${escapeHtml(u.unit_code)}')" onmouseover="this.style.background='var(--bg-sidebar-hover)'" onmouseout="this.style.background=''">
+          <td style="padding:9px 12px; font-size:14px; font-weight:800; font-family:var(--font-mono); color:var(--primary);">${escapeHtml(u.unit_code)}</td>
+          <td style="padding:9px 12px; text-align:center; font-size:12.5px; color:var(--text-main);">${u.n}</td>
+          <td style="padding:9px 12px; text-align:center;">${u.open_n
+            ? `<span style="font-size:11.5px; font-weight:700; padding:2px 10px; border-radius:10px; background:rgba(245,158,11,.12); color:#b45309; border:1px solid rgba(245,158,11,.4);">🟠 ${u.open_n}</span>`
+            : `<span style="font-size:11.5px; font-weight:700; padding:2px 10px; border-radius:10px; background:rgba(16,185,129,.12); color:#059669; border:1px solid rgba(16,185,129,.35);">🟢 0</span>`}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
 }
 
 function unitSelect(v) {
   const unit = (v || '').trim().toUpperCase();
   if (!unit) return;
   UNIT_STATE.unit = unit;
+  unitShowDetail();
   loadUnitList(unit);
 }
 
 async function loadUnitList(unit) {
-  const empty = document.getElementById('unit-list-empty');
-  const body = document.getElementById('unit-list-body');
+  const codeEl = document.getElementById('unit-detail-code');
+  if (codeEl) codeEl.textContent = unit;
   try {
     const res = await apiCall(`/api/unit-lists/${encodeURIComponent(unit)}`);
     UNIT_STATE.items = res.items || [];
-    if (empty) empty.style.display = 'none';
-    if (body) body.style.display = 'block';
-    document.getElementById('btn-unit-print').style.display = '';
-    document.getElementById('btn-unit-export').style.display = '';
     renderUnitList();
   } catch (e) {
     showToast(t('ulist.loadError'), 'warning');
@@ -6161,6 +6245,18 @@ function unitSolBadge(r) {
   return n > 0
     ? `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px; background:rgba(16,185,129,.12); color:#059669; border:1px solid rgba(16,185,129,.35);">🟢 ${t('ulist.hasSol', { n })}</span>`
     : `<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:10px; background:rgba(245,158,11,.12); color:#b45309; border:1px solid rgba(245,158,11,.4);">🟠 ${t('ulist.noSol')}</span>`;
+}
+
+function unitSolCell(r) {
+  const sols = r.solutions || [];
+  if (!sols.length) return unitSolBadge(r);
+  const chosen = (r.solution_id || '');
+  const opts = [`<option value="">${escapeHtml(t('ulist.variantNone'))}</option>`]
+    .concat(sols.map(x =>
+      `<option value="${x.id}" ${x.id === chosen ? 'selected' : ''}>${escapeHtml(`${x.numer}: ${x.tytul}`.slice(0, 46))}</option>`))
+    .join('');
+  const border = chosen ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.6)';
+  return `<select style="width:100%; padding:4px 6px; border-radius:6px; border:1px solid ${border}; background:var(--bg-card-subtle); color:var(--text-main); font-size:11.5px;" onchange="unitPatchEntry(${r.entry_id}, {solution_id: this.value})">${opts}</select>`;
 }
 
 function renderUnitList() {
@@ -6177,34 +6273,73 @@ function renderUnitList() {
         <tr style="background:var(--bg-card-subtle); font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-muted);">
           <th style="padding:8px 10px; width:36px; text-align:center;">${t('ulist.colLp')}</th>
           <th style="padding:8px 10px; text-align:left;">${t('ulist.colDefect')}</th>
-          <th style="padding:8px 10px; text-align:left; width:150px;">${t('ulist.colSol')}</th>
+          <th style="padding:8px 10px; text-align:left; width:190px;">${t('ulist.colSol')}</th>
           <th style="padding:8px 10px; width:130px;">${t('ulist.colRepaired')}</th>
-          <th style="padding:8px 10px; text-align:left; width:160px;">${t('ulist.colNote')}</th>
-          <th style="padding:8px 10px; width:96px;"></th>
+          <th style="padding:8px 10px; text-align:left; width:150px;">${t('ulist.colNote')}</th>
+          <th style="padding:8px 10px; width:120px;"></th>
         </tr>
       </thead>
       <tbody>
-        ${items.map((r, i) => `
+        ${items.map((r, i) => {
+          const isRange = r.scope === 'range';
+          const serBadge = isRange
+            ? `<div style="margin-top:3px;"><span style="font-size:10px; font-weight:800; padding:1px 7px; border-radius:9px; background:rgba(139,92,246,.14); color:#7c3aed; border:1px solid rgba(139,92,246,.4);">SERIA ${escapeHtml(r.range_from)}–${escapeHtml(r.range_to)}</span></div>`
+            : '';
+          const curBy = r.repaired_by || ((STATE.activeUser || {}).full_name || '');
+          const dateInp = isRange
+            ? `<div style="display:flex; flex-direction:column; gap:4px;">
+                <input id="urep-date-${r.entry_id}" type="date" value="${escapeHtml(r.repaired_at || '')}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:12px; width:125px;" onchange="unitPatchRangeRepair(${r.entry_id})">
+                <select id="urep-by-${r.entry_id}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:11.5px; width:125px;" onchange="unitPatchRangeRepair(${r.entry_id})">${unitTechOptions(curBy)}</select>
+              </div>`
+            : `<div style="display:flex; flex-direction:column; gap:4px;">
+                <input id="urep-date-${r.entry_id}" type="date" value="${escapeHtml(r.repaired_at || '')}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:12px; width:125px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: this.value, repaired_by: document.getElementById('urep-by-${r.entry_id}').value})">
+                <select id="urep-by-${r.entry_id}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:11.5px; width:125px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: document.getElementById('urep-date-${r.entry_id}').value, repaired_by: this.value})">${unitTechOptions(curBy)}</select>
+              </div>`;
+          return `
           <tr style="border-top:1px solid var(--border);">
             <td style="padding:8px 10px; text-align:center; font-weight:700; color:var(--text-muted);">${i + 1}</td>
             <td style="padding:8px 10px;">
               <div style="font-size:13px; font-weight:600; color:var(--text-main);">${escapeHtml(r.opisProblem || '')}</div>
               <div style="font-size:11px; color:var(--text-muted);">${escapeHtml([r.typ, r.element, r.projekt].filter(Boolean).join(' · '))}</div>
+              ${serBadge}
             </td>
-            <td style="padding:8px 10px;">${unitSolBadge(r)}</td>
-            <td style="padding:8px 10px; text-align:center;">
-              <input type="date" value="${escapeHtml(r.repaired_at || '')}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:12px; width:120px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: this.value})">
-            </td>
+            <td style="padding:8px 10px;">${unitSolCell(r)}</td>
+            <td style="padding:8px 10px; text-align:center;">${dateInp}</td>
             <td style="padding:8px 10px;">
               <input type="text" value="${escapeHtml(r.unit_note || '')}" placeholder="—" style="width:100%; padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:12px;" onchange="unitPatchEntry(${r.entry_id}, {note: this.value})">
             </td>
             <td style="padding:8px 10px; text-align:right; white-space:nowrap;">
-              <button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px;" title="${escapeHtml(t('ulist.openDefect'))}" onclick="openDefectPreview('${r.record_id}')">🔍</button>
+              <button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px;" title="${escapeHtml(t('ulist.openDefect'))}" onclick="unitOpenDefect('${r.record_id}')">🔍</button>
+              ${!isRange ? `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#7c3aed;" title="${escapeHtml(t('ulist.markSeries'))}" onclick="unitMarkSeries(${r.entry_id}, '${r.record_id}')">SERIA</button>` : `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#7c3aed;" title="${escapeHtml(t('ulist.editSeries'))}" onclick="unitEditSeries(${r.entry_id}, '${escapeHtml(r.range_from)}', '${escapeHtml(r.range_to)}')">SERIA ✎</button>`}
               <button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#dc2626;" title="${escapeHtml(t('ulist.unlink'))}" onclick="unitUnlink(${r.entry_id})">✕</button>
             </td>
-          </tr>`).join('')}
+          </tr>`;
+        }).join('')}
       </tbody>
     </table>`;
+}
+
+function unitOpenDefect(recId) {
+  STATE.returnTo = { view: 'unit-list', unit: UNIT_STATE.unit };
+  STATE._rtKeep = true;
+  openDefectPreview(recId);
+}
+
+function popReturn() {
+  const rt = STATE.returnTo;
+  STATE.returnTo = null;
+  if (!rt || !rt.view) return false;
+  if (rt.view === 'unit-list' && rt.unit) {
+    UNIT_STATE.unit = rt.unit;
+    switchView('unit-list');
+    return true;
+  }
+  switchView(rt.view);
+  return true;
+}
+
+function goBack() {
+  if (!popReturn()) switchToDashboard();
 }
 
 function _unitProjDefaults() {
@@ -6246,40 +6381,187 @@ function unitToggleLinkBox() {
 function unitRenderLinkResults() {
   const box = document.getElementById('unit-link-results');
   const q = (document.getElementById('unit-link-search').value || '').trim().toLowerCase();
-  const linked = new Set(UNIT_STATE.items.map(r => r.record_id));
   const cands = (STATE.records || [])
-    .filter(r => !linked.has(r.id))
     .filter(r => !q || [r.opisProblem, r.element, r.projekt, r.typ].join(' ').toLowerCase().includes(q))
     .slice(0, 30);
   box.innerHTML = cands.length
     ? cands.map(r => `
-        <div style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid var(--border); cursor:pointer;" onclick="unitLinkExisting('${r.id}')" onmouseover="this.style.background='var(--bg-sidebar-hover)'" onmouseout="this.style.background=''">
+        <div style="display:flex; align-items:center; gap:8px; padding:6px 8px; border-bottom:1px solid var(--border); cursor:pointer;" onclick="unitLinkPick('${r.id}', this)" onmouseover="this.style.background='var(--bg-sidebar-hover)'" onmouseout="this.style.background=''">
           <div style="flex:1; min-width:0;">
             <div style="font-size:12.5px; font-weight:600; color:var(--text-main);">${escapeHtml((r.opisProblem || '').slice(0, 90))}</div>
             <div style="font-size:11px; color:var(--text-muted);">${escapeHtml([r.projekt, r.typ, r.element].filter(Boolean).join(' · '))}</div>
           </div>
           ${unitSolBadge(r)}
-        </div>`).join('')
+        </div>
+        <div class="unit-link-pick" data-rec="${r.id}" style="display:none; padding:4px 8px 10px 8px; border-bottom:1px solid var(--border);"></div>`).join('')
     : `<div style="padding:10px; font-size:12px; color:var(--text-muted);">${escapeHtml(t('ulist.noResults'))}</div>`;
 }
 
-async function unitLinkExisting(recId) {
-  const u = STATE.activeUser || {};
+async function unitLinkPick(recId, rowEl) {
+  const pick = document.querySelector(`.unit-link-pick[data-rec="${recId}"]`);
+  if (!pick) return;
+  if (pick.style.display === 'block') { pick.style.display = 'none'; return; }
+  document.querySelectorAll('.unit-link-pick').forEach(x => x.style.display = 'none');
+  pick.style.display = 'block';
+  pick.innerHTML = `<div style="font-size:11px; color:var(--text-muted); padding:4px 0;">…</div>`;
+  let sols = [];
   try {
-    await apiCall(`/api/unit-lists/${encodeURIComponent(UNIT_STATE.unit)}/link`, 'POST', {
-      record_id: recId, created_by: u.full_name || u.username || ''
-    });
+    sols = await apiCall(`/api/records/${encodeURIComponent(recId)}/solutions`);
+  } catch (e) { sols = []; }
+  const u = STATE.activeUser || {};
+  const mkBtn = (solId, label, extra) =>
+    `<button type="button" class="btn-secondary-action" style="padding:4px 10px; font-size:11.5px; margin:2px 4px 2px 0;" onclick="unitLinkExisting('${recId}', '${solId || ''}', ${extra || 'null'})">${escapeHtml(label)}</button>`;
+  const serBtn = `<button type="button" class="btn-secondary-action" style="padding:4px 10px; font-size:11.5px; margin:2px 0; color:#7c3aed;" onclick="unitLinkSeries('${recId}')">SERIA…</button>`;
+  if (!sols.length) {
+    pick.innerHTML = `<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:4px 0;">
+      ${mkBtn('', t('ulist.linkAny'))}${serBtn}</div>`;
+    return;
+  }
+  pick.innerHTML = `<div style="font-size:11px; font-weight:700; color:var(--text-muted); padding:2px 0 4px 0;">${escapeHtml(t('ulist.variantPick'))}</div>
+    <div style="display:flex; align-items:center; gap:0; flex-wrap:wrap;">
+      ${mkBtn('', t('ulist.variantNone'))}
+      ${sols.map(x => mkBtn(x.id, `W${x.numer}: ${(x.tytul || '').slice(0, 40)}`)).join('')}
+      ${serBtn}
+    </div>`;
+}
+
+async function unitLinkExisting(recId, solId, extra) {
+  const u = STATE.activeUser || {};
+  const payload = { record_id: recId, solution_id: solId || '',
+    created_by: u.full_name || u.username || '' };
+  if (extra) Object.assign(payload, extra);
+  try {
+    await apiCall(`/api/unit-lists/${encodeURIComponent(UNIT_STATE.unit)}/link`, 'POST', payload);
+    document.querySelectorAll('.unit-link-pick').forEach(x => x.style.display = 'none');
     await loadUnitList(UNIT_STATE.unit);
   } catch (e) {
     showToast(e.status === 409 ? t('ulist.alreadyLinked') : t('ulist.addError'), 'warning');
   }
 }
 
+async function unitLinkSeries(recId) {
+  let sols = [];
+  try { sols = await apiCall(`/api/records/${encodeURIComponent(recId)}/solutions`); } catch (e) { sols = []; }
+  const fields = [
+    { id: 'from', label: t('ulist.seriesFrom'), placeholder: '001', type: 'input' },
+    { id: 'to', label: t('ulist.seriesTo'), placeholder: '040', type: 'input' }
+  ];
+  if (sols.length) {
+    fields.push({ id: 'sol', label: t('ulist.seriesVariant'), type: 'select',
+      options: sols.map(x => ({ value: x.id, label: `W${x.numer}: ${x.tytul || ''}` })) });
+  }
+  showInlineDialog({
+    title: t('ulist.seriesTitle'),
+    fields,
+    confirmLabel: t('ulist.seriesBtn'),
+    onConfirm: async (values) => {
+      const u = STATE.activeUser || {};
+      try {
+        await apiCall(`/api/unit-lists/${encodeURIComponent(UNIT_STATE.unit)}/link`, 'POST', {
+          record_id: recId, scope: 'range', solution_id: values.sol || '',
+          range_from: (values.from || '').trim(), range_to: (values.to || '').trim(),
+          created_by: u.full_name || u.username || ''
+        });
+        document.querySelectorAll('.unit-link-pick').forEach(x => x.style.display = 'none');
+        await loadUnitList(UNIT_STATE.unit);
+        showToast(t('ulist.seriesDone'), 'success');
+      } catch (e) {
+        showToast(e.status === 409 ? t('ulist.alreadyLinked') : t('ulist.addError'), 'warning');
+      }
+    }
+  });
+}
+
+async function unitMarkSeries(entryId, recId) {
+  const cur = (UNIT_STATE.items.find(x => x.entry_id === entryId) || {});
+  let sols = [];
+  try { sols = await apiCall(`/api/records/${encodeURIComponent(recId)}/solutions`); } catch (e) { sols = []; }
+  const fields = [
+    { id: 'from', label: t('ulist.seriesFrom'), placeholder: '001', type: 'input' },
+    { id: 'to', label: t('ulist.seriesTo'), placeholder: '040', type: 'input' }
+  ];
+  if (sols.length) {
+    fields.push({ id: 'sol', label: t('ulist.seriesVariant'), type: 'select',
+      value: cur.solution_id || sols[0].id,
+      options: sols.map(x => ({ value: x.id, label: `W${x.numer}: ${x.tytul || ''}` })) });
+  }
+  showInlineDialog({
+    title: t('ulist.seriesTitle'),
+    fields,
+    confirmLabel: t('ulist.seriesBtn'),
+    onConfirm: async (values) => {
+      const u = STATE.activeUser || {};
+      try {
+        await apiCall(`/api/unit-lists/${encodeURIComponent(UNIT_STATE.unit)}/link`, 'POST', {
+          record_id: recId, scope: 'range', carry_from: entryId,
+          solution_id: values.sol || '',
+          range_from: (values.from || '').trim(), range_to: (values.to || '').trim(),
+          created_by: u.full_name || u.username || ''
+        });
+        // Zakres pokrywa ten egzemplarz — usuń pojedynczy wpis, żeby nie dublować.
+        await apiCall(`/api/unit-entries/${entryId}`, 'DELETE');
+        await loadUnitList(UNIT_STATE.unit);
+        showToast(t('ulist.seriesDone'), 'success');
+      } catch (e) {
+        showToast(e.status === 409 ? t('ulist.alreadyLinked') : t('ulist.addError'), 'warning');
+      }
+    }
+  });
+}
+
+function unitEditSeries(entryId, from, to) {
+  showInlineDialog({
+    title: t('ulist.editSeriesTitle'),
+    fields: [
+      { id: 'from', label: t('ulist.seriesFrom'), value: from || '', type: 'input' },
+      { id: 'to', label: t('ulist.seriesTo'), value: to || '', type: 'input' }
+    ],
+    confirmLabel: t('ulist.seriesSave'),
+    onConfirm: async (values) => {
+      try {
+        await apiCall(`/api/unit-entries/${entryId}`, 'PATCH', {
+          range_from: (values.from || '').trim(), range_to: (values.to || '').trim()
+        });
+        await loadUnitList(UNIT_STATE.unit);
+        showToast(t('ulist.seriesDone'), 'success');
+      } catch (e) {
+        showToast(t('ulist.addError'), 'warning');
+      }
+    }
+  });
+}
+
+function unitTechOptions(current) {
+  const names = [...new Set(UNIT_STATE.techs.map(x => x.full_name || x.username).filter(Boolean))];
+  if (current && !names.includes(current)) names.push(current);
+  const opts = [`<option value="">${escapeHtml(t('ulist.techNone'))}</option>`];
+  names.forEach(n => opts.push(`<option value="${escapeHtml(n)}" ${n === current ? 'selected' : ''}>${escapeHtml(n)}</option>`));
+  return opts.join('');
+}
+
+function unitPatchRangeRepair(entryId) {
+  const d = document.getElementById(`urep-date-${entryId}`);
+  const b = document.getElementById(`urep-by-${entryId}`);
+  unitPatchEntry(entryId, {unit_repair: {
+    code: UNIT_STATE.unit,
+    date: d ? d.value : '',
+    by: b ? b.value : ''}});
+}
+
 async function unitPatchEntry(entryId, patch) {
   try {
     await apiCall(`/api/unit-entries/${entryId}`, 'PATCH', patch);
     const it = UNIT_STATE.items.find(x => x.entry_id === entryId);
-    if (it) Object.assign(it, { unit_note: patch.note !== undefined ? patch.note : it.unit_note, repaired_at: patch.repaired_at !== undefined ? patch.repaired_at : it.repaired_at });
+    if (it) {
+      if (patch.note !== undefined) it.unit_note = patch.note;
+      if (patch.repaired_at !== undefined) it.repaired_at = patch.repaired_at;
+      if (patch.solution_id !== undefined) { it.solution_id = patch.solution_id; }
+      if (patch.repaired_by !== undefined) it.repaired_by = patch.repaired_by;
+      if (patch.unit_repair) {
+        it.repaired_at = patch.unit_repair.date;
+        it.repaired_by = patch.unit_repair.by;
+      }
+    }
   } catch (e) {
     showToast(t('ulist.addError'), 'warning');
   }
@@ -6301,19 +6583,27 @@ function unitExport() {
   window.open(`/api/unit-lists/${encodeURIComponent(UNIT_STATE.unit)}/export`, '_blank');
 }
 
-function unitPrint() {
+async function unitPrint() {
   const box = document.getElementById('print-unit-list');
   const items = UNIT_STATE.items;
+  const defTech = ((STATE.activeUser || {}).full_name || '');
+  const repBy = r => (r.repaired_by || '').trim() || defTech;
   const rows = items.map((r, i) => `
     <tr>
       <td style="text-align:center;">${i + 1}</td>
-      <td>${escapeHtml(r.opisProblem || '')}</td>
+      <td>${escapeHtml(r.opisProblem || '')}${r.scope === 'range' ? ` <span style="font-size:10px; color:#7c3aed; font-weight:700;">[SERIA ${escapeHtml(r.range_from)}-${escapeHtml(r.range_to)}]</span>` : ''}${r.solution_label ? `<div style="font-size:10.5px; color:#444;">${escapeHtml('W: ' + r.solution_label)}</div>` : ''}</td>
       <td style="text-align:center;">${escapeHtml(r.repaired_at || '')}</td>
-      <td></td>
+      <td>${escapeHtml(r.repaired_at ? repBy(r) : '')}</td>
       <td>${escapeHtml(r.unit_note || '')}</td>
-    </tr>`).join('')
-    + Array.from({ length: Math.max(0, 15 - items.length) }, (_, i) =>
-      `<tr><td style="text-align:center;color:#999;">${items.length + i + 1}</td><td></td><td></td><td></td><td></td></tr>`).join('');
+    </tr>`).join('');
+  const techs = [...new Set(items.map(r => (r.repaired_at || '').trim() ? repBy(r) : '').filter(Boolean))];
+  const sigs = techs.length
+    ? `<div style="margin-top:26px; display:flex; flex-wrap:wrap; gap:28px 48px;">
+        ${techs.map(n => `<div style="font-size:12px;">
+          <div style="border-bottom:1px solid #000; min-width:200px; height:34px;"></div>
+          <div style="margin-top:4px;">Naprawił: <b>${escapeHtml(n)}</b></div>
+        </div>`).join('')}
+      </div>` : '';
   box.innerHTML = `
     <div style="font-family:Arial,sans-serif; color:#000; padding:10mm;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:14px;">
@@ -6327,16 +6617,26 @@ function unitPrint() {
         <thead>
           <tr style="background:#eee;">
             <th style="width:34px;">Lp</th>
-            <th>Brakujący element / Usterka</th>
+            <th>Usterka</th>
             <th style="width:110px;">Data naprawy</th>
-            <th style="width:90px;">Podpis</th>
+            <th style="width:140px;">Naprawił</th>
             <th style="width:130px;">Uwagi</th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
+      ${sigs}
     </div>`;
-  window.print();
+  let printed = false;
+  document.body.classList.add('printing-units');
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.print_ui) {
+      const res = await window.pywebview.api.print_ui();
+      printed = !!(res && res.ok);
+    }
+  } catch (e) { printed = false; }
+  if (!printed) window.print();
+  setTimeout(() => document.body.classList.remove('printing-units'), 8000);
 }
 
 /* ── Globalny status Bazy wiedzy: kropka przy wyborze projektu + baner ── */
@@ -15461,5 +15761,7 @@ async function runCircuitTrace(opts = {}) {
   }
 }
 </script>
+<!-- Kontener wydruku listy usterek (widoczny tylko przy druku, direct child of body) -->
+<div id="print-unit-list" style="display:none;"></div>
 </body>
 </html>

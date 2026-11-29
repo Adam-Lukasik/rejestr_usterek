@@ -68,6 +68,42 @@ def configure(db_path=None, base_dir=None):
         DB_PATH = db_path
 
 
+def _kb_rel(path):
+    """Ścieżka do zapisu w DB (zuken_pdf_schematics.filepath): względna względem
+    BAZA_WIEDZY_DIR, gdy plik jest w Bazie wiedzy — baza jest wtedy przenośna
+    między maszynami. Ścieżki spoza KB zostają absolutne."""
+    if not path:
+        return path
+    try:
+        p = os.path.normpath(str(path))
+        if not os.path.isabs(p):
+            return p
+        try:
+            rel = os.path.relpath(p, BAZA_WIEDZY_DIR)
+            if not rel.startswith(".."):
+                return rel
+        except ValueError:
+            pass  # inny dysk
+        # Stara ścieżka absolutna z innej maszyny — wytnij po „Baza wiedzy\"
+        norm = p.replace("/", "\\")
+        i = norm.lower().rfind("baza wiedzy\\")
+        if i >= 0:
+            return norm[i + len("baza wiedzy\\"):]
+    except Exception:
+        pass
+    return path
+
+
+def _kb_abs(stored):
+    """Ścieżka z DB → absolutna (do porównań z dyskiem/otwarcia pliku)."""
+    if not stored:
+        return stored
+    s = str(stored)
+    if os.path.isabs(s):
+        return s
+    return os.path.normpath(os.path.join(BAZA_WIEDZY_DIR, s))
+
+
 # ═══════════════════════════════════════════════════════════════════
 # KOMUNIKATY SERWEROWE (PL / EN / DE) — język przekazywany z route'ów
 # ═══════════════════════════════════════════════════════════════════
@@ -789,6 +825,21 @@ def init_zuken_tables():
             desc_pl = excluded.desc_pl,
             desc_en = excluded.desc_en;
     """, DEFAULT_GLOSSARY)
+
+    # Migracja: filepath w zuken_pdf_schematics -> względna względem
+    # BAZA_WIEDZY_DIR (baza przenośna między maszynami). Absolutne spoza KB
+    # zostają — resolver poradzi sobie markerem „Baza wiedzy\" lub basename.
+    try:
+        rows = cur.execute(
+            "SELECT id, filepath FROM zuken_pdf_schematics").fetchall()
+        for rid, fp in rows:
+            rel = _kb_rel(fp)
+            if rel != fp:
+                cur.execute(
+                    "UPDATE zuken_pdf_schematics SET filepath = ? WHERE id = ?",
+                    (rel, rid))
+    except Exception:
+        pass
 
     conn.commit()
     conn.close()
@@ -2402,7 +2453,7 @@ def index_zuken_pdf(filepath, ps_code=None, doc_kind="schematic", category="", l
                COALESCE(category, '') AS category
         FROM zuken_pdf_schematics
         WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1
-    """, (filepath, filename, file_size, file_mtime))
+    """, (_kb_rel(filepath), filename, file_size, file_mtime))
     cached = cur.fetchone()
     if cached:
         # Treść bez zmian — nie indeksujemy ponownie, ale odświeżamy metadane
@@ -2412,11 +2463,11 @@ def index_zuken_pdf(filepath, ps_code=None, doc_kind="schematic", category="", l
             new_ps = ps_code
         elif category == KB_COMPONENTS_DIR:
             new_ps = ""
-        if (cached["filepath"], cached["doc_kind"], cached["category"], cached["ps_code"]) != (filepath, doc_kind, category or "", new_ps):
+        if (_kb_abs(cached["filepath"]), cached["doc_kind"], cached["category"], cached["ps_code"]) != (os.path.normpath(filepath), doc_kind, category or "", new_ps):
             # dokumentacja (nie-schemat) nie podlega logice rewizji — zawsze aktywna
             cur.execute("""UPDATE zuken_pdf_schematics SET filepath = ?, doc_kind = ?, category = ?, ps_code = ?,
                            is_active = CASE WHEN ? = 'schematic' THEN is_active ELSE 1 END WHERE id = ?;""",
-                        (filepath, doc_kind, category or "", new_ps, doc_kind, cached["id"]))
+                        (_kb_rel(filepath), doc_kind, category or "", new_ps, doc_kind, cached["id"]))
             conn.commit()
         conn.close()
         return cached["id"], 0, zsmsg("alreadyIndexed", lang, v=filename)
@@ -2458,7 +2509,7 @@ def index_zuken_pdf(filepath, ps_code=None, doc_kind="schematic", category="", l
         pass
 
     # Usuń stary wpis jeśli był o tej samej nazwie pliku
-    cur.execute("DELETE FROM zuken_pdf_schematics WHERE filepath = ? OR filename = ?", (filepath, filename))
+    cur.execute("DELETE FROM zuken_pdf_schematics WHERE filepath = ? OR filename = ?", (_kb_rel(filepath), filename))
 
     now_iso = datetime.now().isoformat()
     cur.execute("""
@@ -2467,7 +2518,7 @@ def index_zuken_pdf(filepath, ps_code=None, doc_kind="schematic", category="", l
             total_pages, file_size, file_mtime, is_active, indexed_at, doc_kind, category
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """, (
-        filename, filepath, info["project_name"], info["ps_codes"],
+        filename, _kb_rel(filepath), info["project_name"], info["ps_codes"],
         info["revision_date"], info["revision_name"],
         total_pages, file_size, file_mtime, 1, now_iso, doc_kind, category or ""
     ))
@@ -2668,6 +2719,11 @@ def resolve_kb_filepath(filepath, heal_db=False):
         return filepath
     if os.path.exists(filepath):
         return filepath
+    if not os.path.isabs(filepath):
+        # Zapisana ścieżka względna (względem BAZA_WIEDZY_DIR)
+        cand = os.path.normpath(os.path.join(BAZA_WIEDZY_DIR, filepath))
+        if os.path.exists(cand):
+            return cand
 
     norm = filepath.replace("/", "\\")
     marker = "baza wiedzy\\"
@@ -2682,7 +2738,7 @@ def resolve_kb_filepath(filepath, heal_db=False):
                 try:
                     c = get_db()
                     c.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE filepath = ?;",
-                              (cand, filepath))
+                              (_kb_rel(cand), filepath))
                     c.commit()
                     c.close()
                 except Exception:
@@ -2700,7 +2756,7 @@ def resolve_kb_filepath(filepath, heal_db=False):
                         try:
                             c = get_db()
                             c.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE filepath = ?;",
-                                      (str(hit), filepath))
+                                      (_kb_rel(str(hit)), filepath))
                             c.commit()
                             c.close()
                         except Exception:
@@ -2984,7 +3040,7 @@ def open_schematic_in_system(filepath, page_number=1, sheet_number=None, sheet_t
             filepath = str(candidates[0])
             try:
                 conn_up = get_db()
-                conn_up.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE filename = ?", (filepath, fname))
+                conn_up.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE filename = ?", (_kb_rel(filepath), fname))
                 conn_up.commit()
                 conn_up.close()
             except Exception:
@@ -3782,7 +3838,7 @@ def index_kb_document(filepath, ps_code=None, category="", lang="pl"):
     cur.execute("""
         SELECT id FROM zuken_pdf_schematics
         WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1
-    """, (filepath, filename, file_size, file_mtime))
+    """, (_kb_rel(filepath), filename, file_size, file_mtime))
     cached = cur.fetchone()
     if cached:
         conn.close()
@@ -3797,7 +3853,7 @@ def index_kb_document(filepath, ps_code=None, category="", lang="pl"):
     if ps_code:
         info["ps_codes"] = ps_code
 
-    cur.execute("DELETE FROM zuken_pdf_schematics WHERE filepath = ? OR filename = ?", (filepath, filename))
+    cur.execute("DELETE FROM zuken_pdf_schematics WHERE filepath = ? OR filename = ?", (_kb_rel(filepath), filename))
 
     chunks = _chunk_doc_text(text)
     now_iso = datetime.now().isoformat()
@@ -3807,7 +3863,7 @@ def index_kb_document(filepath, ps_code=None, category="", lang="pl"):
             total_pages, file_size, file_mtime, is_active, indexed_at, doc_kind, category
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """, (
-        filename, filepath, info["project_name"], info["ps_codes"],
+        filename, _kb_rel(filepath), info["project_name"], info["ps_codes"],
         "", "Dokument projektu", len(chunks), file_size, file_mtime, 1, now_iso,
         "doc", category or ""
     ))
@@ -4076,7 +4132,7 @@ def _kb_find_orphans(ps_code, kb_dir, entries):
             match = next((c for c in cands if c[1] == r["file_size"] and abs(c[2] - (r["file_mtime"] or 0)) < 1), None)
             if match:
                 new_path = os.path.join(kb_dir, match[0])
-                if os.path.normcase(os.path.normpath(r["filepath"] or "")) != os.path.normcase(os.path.normpath(new_path)):
+                if os.path.normcase(os.path.normpath(_kb_abs(r["filepath"] or ""))) != os.path.normcase(os.path.normpath(new_path)):
                     res["relocated"].append({"id": r["id"], "filename": r["filename"], "filepath": new_path})
         for r in conn.execute("SELECT id, filename FROM zuken_projects WHERE UPPER(TRIM(ps_codes)) = ?;", (ps_code,)):
             if (r["filename"] or "").lower() not in by_name:
@@ -4120,7 +4176,7 @@ def kb_cleanup_orphans(ps_code):
             cur.execute("DELETE FROM zuken_projects WHERE id = ?;", (p["id"],))
             out["projects"].append(p["filename"])
         for p in orph["relocated"]:
-            cur.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE id = ?;", (p["filepath"], p["id"]))
+            cur.execute("UPDATE zuken_pdf_schematics SET filepath = ? WHERE id = ?;", (_kb_rel(p["filepath"]), p["id"]))
             out["relocated"].append(p["filename"])
         for (rel,) in cur.execute("SELECT rel_path FROM zuken_kb_files WHERE ps_code = ?;", (ps_code,)).fetchall():
             if rel not in current:
@@ -4537,11 +4593,11 @@ def get_ps_kb_files_status(ps_code, lang="pl"):
                        FROM zuken_pdf_schematics WHERE ps_code = ?""", (ps_code,))
         idx_rows = cur.fetchall()
         conn.close()
-        indexed_paths = {r[0] for r in idx_rows}
+        indexed_paths = {os.path.normcase(os.path.normpath(_kb_abs(r[0]))) for r in idx_rows}
         idx_by_name = {(r[1] or "").lower(): r for r in idx_rows}
         for d in documents:
             hit = idx_by_name.get(d["name"].lower())
-            d["indexed"] = (os.path.join(folder_path, d["rel"]) in indexed_paths or hit is not None)
+            d["indexed"] = (os.path.normcase(os.path.normpath(os.path.join(folder_path, d["rel"]))) in indexed_paths or hit is not None)
             if hit is not None:
                 d["pages"] = hit["total_pages"] or 0
                 d["is_main"] = bool(hit["is_active"]) and hit["doc_kind"] == "schematic"
@@ -9153,9 +9209,12 @@ def _relay_geometry_map(cur, adj, ps_code, dev_funcs, bom_names):
         schem = _ps_fuse_schematic_row(cur, ps_code)
     except Exception:
         schem = None
-    if not schem or not schem["filepath"] or not os.path.exists(schem["filepath"]):
+    if not schem or not schem["filepath"]:
         return out
-    sid, spath, smtime = schem["id"], schem["filepath"], schem["file_mtime"]
+    spath = resolve_kb_filepath(schem["filepath"], heal_db=True)
+    if not spath or not os.path.exists(spath):
+        return out
+    sid, smtime = schem["id"], schem["file_mtime"]
 
     k_pages = {}
     for r in cur.execute("""

@@ -90,6 +90,12 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   (slot „Dokumentacja urządzeń" w checkliście KB, upload trafia do
   podfolderu `Dokumentacje urzadzen` przez parametr `subdir` w
   `/api/zuken/kb/<ps>/upload`). Reguła: `_kb_pdf_is_schematic` w zuken_service.
+  `zuken_pdf_schematics.filepath` przechowuje ścieżki WZGLĘDNE względem
+  `BAZA_WIEDZY_DIR` (np. `PS012732` + os.sep + `Acetech` + `x.pdf`) — baza
+  przenośna między maszynami; konwersja: `_kb_rel` (zapis), `_kb_abs`/
+  `resolve_kb_filepath` (odczyt, heal_db naprawia wpis); migracja abs->rel
+  przy starcie w `init_zuken_tables` (także stare ścieżki z innej maszyny —
+  po markerze 'Baza wiedzy' w ścieżce). Porównując z dyskiem ZAWSZE przez `_kb_abs`.
   Stan plików KB: tabela `zuken_kb_files` (manifest rozmiar+mtime po przetworzeniu,
   zapis w `_kb_manifest_mark`; jednorazowe zasianie z istniejącego indeksu w
   `_kb_manifest_load`). `get_ps_kb_files_status` zwraca `documents[].state`
@@ -118,15 +124,29 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   `resolve_main_e3s` (wskazany → ta sama nazwa co aktywny PDF → jedyny → najnowszy),
   `kb_move_file` (przeniesienie do `Dokumentacje urzadzen`, czyści wskazania), `open_main_file`.
   Pliki z podfolderu `Dokumentacje urzadzen` nie zajmują slotów pdf/e3s/ctrl.
-  Lista usterek egzemplarza (widok `unit-list`, kafelek w Panelu projektu):
-  tabela `defect_units` (wiele-do-wielu usterka↔egzemplarz: record_id, unit_code
-  np. `PS011871-236`, repaired_at, note); usterka bez wpisu nie pojawia się
-  na żadnej liście; reworki produkcyjne zostają w dotychczasowym rejestrze.
+  Lista usterek egzemplarza (widok `unit-list`, pozycja w Codzienne + kafelek
+  w Panelu projektu): przegląd egzemplarzy bieżącego projektu (`renderUnitOverview`,
+  filtr ?ps=) → szczegół listy. Tabela `defect_units` (wiele-do-wielu usterka↔
+  egzemplarz: record_id, unit_code np. `PS011871-236`, solution_id wybrany
+  wariant, scope 'unit'|'range', range_from/to dla usterek seryjnych,
+  repaired_units JSON {kod: data} napraw per egzemplarz w serii, note,
+  repaired_at); usterka bez wpisu nie pojawia się na liście; reworki
+  produkcyjne zostają w dotychczasowym rejestrze. Ta sama usterka może być
+  na liście 2× z różnymi wariantami (dedupe w endpointach, nie UNIQUE).
+  Usterka seryjna (badge SERIA a–b) pojawia się automatycznie na listach
+  egzemplarzy z zakresu w obrębie jednego PS (`_unit_in_range`).
   Endpointy: `GET/POST /api/unit-lists/<code>/entries` (quick-add tworzy rekord+wpis),
-  `POST .../link` (podepnij istniejącą), `PATCH/DELETE /api/unit-entries/<id>`,
-  `GET /api/unit-lists` i `.../export` (CSV UTF-8-BOM `;`, nagłówki i18n).
-  Status wiersza: 🟢 ma wariant(y) / 🟠 wymaga rozwiązania. Wydruk: drukowany
-  sam div `unit-print` (kolumna Podpis pusta + 6 pustych wierszy).
+  `POST .../link` (podepnij istniejącą / scope=range; `carry_from=<id>` przy
+  konwersji unit->range przenosi wariant/notatkę/repaired_at → repaired_units,
+  bo klient potem kasuje stary wpis — bez carry_from dane wpisu giną),
+  `PATCH/DELETE /api/unit-entries/<id>` (note, repaired_at, solution_id,
+  unit_repair, range_from/to — zmiana zakresu czyści repaired_units spoza niego),
+  `GET /api/unit-lists` i `.../export` (CSV UTF-8-BOM `;`, kolumny Wariant/Seria).
+  Powrót do miejsca źródła: `STATE.returnTo` + `popReturn()`/`goBack()`
+  (otwarcie usterki z listy `unitOpenDefect` → po zapisie/edycji wraca na listę).
+  Druk: `unitPrint` buduje `#print-unit-list` i woła `pywebview.api.print_ui`
+  (desktop_web → CoreWebView2.ShowPrintUI przez BeginInvoke; window.print() w
+  WebView2 jest no-op) z fallbackiem `window.print()` w przeglądarce.
   Menu: 3 sekcje (Codzienne/Projekt/Ustawienia). Widok `project-hub` = Panel projektu
   (kafelki: Pliki KB → `openKbManager`, Dokumenty, Spis, Kontrola, Reworki + status
   z `KB_ALERT.data`, `renderProjectHub`); podwidoki projektu bez własnych pozycji

@@ -78,7 +78,7 @@ logging.basicConfig(
 
 CFG_FILE = DATA_DIR / "config.json"
 DESKTOP_CFG = DATA_DIR / "desktop_config.json"
-APP_TITLE = "Rejestr Usterek v2.0 - Panel Diagnostyki i Serwisu"
+APP_TITLE = "Rejestr Usterek v3.0 - Panel Diagnostyki i Serwisu"
 
 class SplashScreen:
     """Eleganckie okno ładowania (Splash Screen) wyświetlane natychmiast po uruchomieniu."""
@@ -356,7 +356,7 @@ def main():
                 pass
 
         lang = cfg.get("language", "pl")
-        current_title = "Defect Registry v2.0 - Diagnostic & Service Panel" if lang == "en" else APP_TITLE
+        current_title = "Defect Registry v3.0 - Diagnostic & Service Panel" if lang == "en" else APP_TITLE
 
         class WebviewApi:
             def __init__(self, win=None):
@@ -367,6 +367,33 @@ def main():
                         self._win.set_title(str(title))
                 except Exception:
                     pass
+            def print_ui(self):
+                """Natywny dialog druku WebView2 (window.print() w WV2 jest no-op).
+                Tryb 'browser' = podgląd Edge, 'system' = klasyczny dialog drukarki."""
+                try:
+                    native = getattr(self._win, "native", None)
+                    wv = getattr(native, "webview", None) if native is not None else None
+                    if wv is None:
+                        return {"ok": False, "error": "no webview"}
+                    from Microsoft.Web.WebView2.Core import (
+                        CoreWebView2PrintDialogKind)
+                    from System import Action as _Action
+                    form = native
+                    def _show():
+                        try:
+                            core = wv.CoreWebView2
+                            if core is None:
+                                logging.error("print_ui: CoreWebView2=None")
+                                return
+                            core.ShowPrintUI(
+                                CoreWebView2PrintDialogKind.Browser)
+                        except Exception as ex:
+                            logging.error(f"ShowPrintUI: {ex}")
+                    form.BeginInvoke(_Action(_show))
+                    return {"ok": True}
+                except Exception as e:
+                    logging.error(f"print_ui: {e}")
+                    return {"ok": False, "error": str(e)}
             def open_remote_file(self, url, filename=""):
                 """Pobiera plik z serwera do lokalnego cache (data/e3s_cache)
                 i otwiera w domyślnej aplikacji systemowej (np. Zuken E3.view

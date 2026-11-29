@@ -745,13 +745,58 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             record_id TEXT NOT NULL,
             unit_code TEXT NOT NULL,
+            solution_id TEXT DEFAULT '',
+            scope TEXT DEFAULT 'unit',
+            range_from TEXT DEFAULT '',
+            range_to TEXT DEFAULT '',
+            repaired_units TEXT DEFAULT '',
             note TEXT DEFAULT '',
             repaired_at TEXT DEFAULT '',
+            repaired_by TEXT DEFAULT '',
             created TEXT,
-            created_by TEXT,
-            UNIQUE(record_id, unit_code)
+            created_by TEXT
         )
     """)
+    # Migracja: rozszerzenie o wariant naprawy (solution_id) i serie
+    # (scope='range' z zakresem egzemplarzy). Stary UNIQUE(record_id,
+    # unit_code) blokowal drugi wpis tej samej usterki na liscie —
+    # teraz deduplikacja jest w endpointach (rekord+egzemplarz+wariant).
+    _du_cols = {r[1] for r in cursor.execute("PRAGMA table_info(defect_units)")}
+    if _du_cols and "solution_id" not in _du_cols:
+        cursor.execute("ALTER TABLE defect_units RENAME TO defect_units_old")
+        cursor.execute("""
+            CREATE TABLE defect_units (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                record_id TEXT NOT NULL,
+                unit_code TEXT NOT NULL,
+                solution_id TEXT DEFAULT '',
+                scope TEXT DEFAULT 'unit',
+                range_from TEXT DEFAULT '',
+                range_to TEXT DEFAULT '',
+                repaired_units TEXT DEFAULT '',
+                note TEXT DEFAULT '',
+                repaired_at TEXT DEFAULT '',
+                repaired_by TEXT DEFAULT '',
+                created TEXT,
+                created_by TEXT
+            )
+        """)
+        cursor.execute("""
+            INSERT INTO defect_units
+                (id, record_id, unit_code, solution_id, scope, range_from,
+                 range_to, repaired_units, note, repaired_at, repaired_by,
+                 created, created_by)
+            SELECT id, record_id, unit_code, '', 'unit', '', '', '',
+                   note, repaired_at, '', created, created_by
+            FROM defect_units_old
+        """)
+        cursor.execute("DROP TABLE defect_units_old")
+    else:
+        _du_cols = {r[1] for r in cursor.execute(
+            "PRAGMA table_info(defect_units)")}
+        if "repaired_by" not in _du_cols:
+            cursor.execute(
+                "ALTER TABLE defect_units ADD COLUMN repaired_by TEXT DEFAULT ''")
 
     # 9. Zdjęcia przypisane do wariantu rozwiązania
     cursor.execute("""
@@ -2103,6 +2148,7 @@ def delete_record(rec_id):
 # ── Listy usterek egzemplarzy pojazdów (unit defect lists) ──────────────
 
 _UNIT_CODE_RE = re.compile(r"^[A-Za-z0-9\-_/# ]{2,40}$")
+_UNIT_PS_RE = re.compile(r"^([A-Za-z]+\d+)")
 
 
 def _unit_code_ok(code):
@@ -2110,17 +2156,155 @@ def _unit_code_ok(code):
     return code if _UNIT_CODE_RE.match(code) else ""
 
 
+def _unit_ps_prefix(code):
+    """Prefiks serii z kodu egzemplarza: 'PS011871-236' -> 'PS011871'."""
+    m = _UNIT_PS_RE.match((code or "").strip().upper())
+    return m.group(1) if m else ""
+
+
+def _unit_suffix(code):
+    """Numer egzemplarza z kodu: 'PS011871-236' -> '236'."""
+    return (code or "").strip().upper().rsplit("-", 1)[-1]
+
+
+def _unit_in_range(code, row):
+    """Czy egzemplarz `code` pasuje do wpisu seryjnego `row` (scope='range')."""
+    if _unit_ps_prefix(code) != (row["unit_code"] or "").upper():
+        return False
+    suf = _unit_suffix(code)
+    r_from = (row["range_from"] or "").strip()
+    r_to = (row["range_to"] or "").strip()
+    try:
+        n, a, b = int(suf), int(r_from or 0), int(r_to or 999999)
+        return a <= n <= b
+    except ValueError:
+        lo, hi = min(r_from, r_to), max(r_from, r_to)
+        return lo <= suf <= hi
+
+
+def _unit_rep_get(rep, code):
+    """repaired_units[code] -> (data, technik); format stary 'data' lub
+    nowy {'date': ..., 'by': ...}."""
+    v = rep.get(code)
+    if isinstance(v, dict):
+        return (v.get("date") or ""), (v.get("by") or "")
+    return (v or ""), ""
+
+
+def _unit_solutions_map(conn, rec_ids):
+    """Warianty rozwiązań -> {record_id: [{id, numer, tytul, opis}]}."""
+    out = {}
+    for rid in rec_ids:
+        rows = conn.execute(
+            "SELECT id, numer, tytul, opis FROM solutions WHERE record_id=? ORDER BY numer",
+            (rid,)).fetchall()
+        out[rid] = [dict(x) for x in rows]
+    return out
+
+
+def _unit_items(conn, code):
+    """Pozycje listy egzemplarza: wpisy unit + pasujące wpisy seryjne."""
+    rows = conn.execute("""
+        SELECT du.id AS entry_id, du.unit_code, du.scope, du.solution_id,
+               du.range_from, du.range_to, du.repaired_units,
+               du.note AS unit_note, du.repaired_at, du.repaired_by,
+               du.created AS linked_at, du.created_by AS linked_by,
+               r.id AS record_id, r.opisProblem, r.opisNaprawa, r.element,
+               r.typ, r.projekt, r.klient, r.model, r.status, r.created,
+               (SELECT COUNT(*) FROM solutions s WHERE s.record_id = r.id)
+                   AS solutions_count
+        FROM defect_units du
+        JOIN records r ON r.id = du.record_id
+        WHERE (du.scope = 'unit' AND du.unit_code = ?)
+           OR (du.scope = 'range' AND du.unit_code = ?)
+        ORDER BY du.id
+    """, (code, _unit_ps_prefix(code))).fetchall()
+
+    items, rec_ids = [], []
+    for r in rows:
+        d = dict(r)
+        if d["scope"] == "range":
+            if not _unit_in_range(code, d):
+                continue
+            try:
+                rep = json.loads(d.get("repaired_units") or "{}")
+            except Exception:
+                rep = {}
+            d["repaired_at"], d["repaired_by"] = _unit_rep_get(rep, code)
+        items.append(d)
+        rec_ids.append(d["record_id"])
+
+    sols = _unit_solutions_map(conn, set(rec_ids))
+    for d in items:
+        d["solutions"] = sols.get(d["record_id"], [])
+        d["solution_label"] = next(
+            (f"{x['numer']}: {x['tytul']}" for x in d["solutions"]
+             if x["id"] == d.get("solution_id")), "")
+    return items
+
+
+def _unit_absorb_in_range(cur, rec_id, ps_prefix, r_from, r_to, sol_id,
+                          rep_units, note_val):
+    """Wchłania pojedyncze wpisy (scope='unit') tej usterki, których egzemplarz
+    mieści się w nowym zakresie serii: przenosi datę naprawy do rep_units,
+    scala notatki i kasuje wpis. Wpis z INNYM niepustym wariantem zostaje —
+    to informacja, że ten egzemplarz naprawiono inaczej."""
+    rng = {"unit_code": ps_prefix, "range_from": r_from, "range_to": r_to}
+    cands = cur.execute(
+        "SELECT id, unit_code, solution_id, repaired_at, repaired_by, note "
+        "FROM defect_units WHERE record_id=? AND scope='unit' "
+        "AND COALESCE(solution_id,'') IN ('', ?)",
+        (rec_id, sol_id)).fetchall()
+    notes = [note_val] if note_val else []
+    absorbed = 0
+    for ce in cands:
+        if not _unit_in_range(ce["unit_code"], rng):
+            continue
+        if (ce["repaired_at"] or "").strip() or (ce["repaired_by"] or "").strip():
+            rep_units[ce["unit_code"]] = {
+                "date": (ce["repaired_at"] or "").strip(),
+                "by": (ce["repaired_by"] or "").strip()}
+        if (ce["note"] or "").strip():
+            notes.append(f"{ce['unit_code']}: {ce['note']}")
+        cur.execute("DELETE FROM defect_units WHERE id=?", (ce["id"],))
+        absorbed += 1
+    if absorbed and len(notes) > 1:
+        return "; ".join(notes)
+    return notes[0] if notes else ""
+
+
 @app.route("/api/unit-lists", methods=["GET"])
 def api_unit_lists():
-    """Znane numery egzemplarzy (unit_code) — opcjonalnie filtr po prefiksie PS."""
+    """Znane egzemplarze (unit_code) — opcjonalnie filtr ?ps=PS011871."""
     prefix = (request.args.get("ps") or "").strip().upper()
     conn = get_db_connection()
     rows = conn.execute(
-        "SELECT unit_code, COUNT(*) AS n, MAX(created) AS last_created "
-        "FROM defect_units GROUP BY unit_code ORDER BY last_created DESC").fetchall()
+        "SELECT unit_code, COUNT(*) AS n, "
+        "SUM(CASE WHEN COALESCE(repaired_at,'')='' THEN 1 ELSE 0 END) AS open_n "
+        "FROM defect_units WHERE scope='unit' "
+        "GROUP BY unit_code").fetchall()
+    series = conn.execute(
+        "SELECT unit_code, range_from, range_to, repaired_units "
+        "FROM defect_units WHERE scope='range'").fetchall()
     conn.close()
-    out = [dict(r) for r in rows
-           if not prefix or r["unit_code"].upper().startswith(prefix)]
+    out = []
+    for r in rows:
+        d = dict(r)
+        if prefix and not d["unit_code"].upper().startswith(prefix):
+            continue
+        d["open_n"] = d["open_n"] or 0
+        for sr in series:
+            if _unit_in_range(d["unit_code"], sr):
+                d["n"] += 1
+                try:
+                    rep = json.loads(sr["repaired_units"] or "{}")
+                except Exception:
+                    rep = {}
+                rep_date, _rep_by = _unit_rep_get(rep, d["unit_code"])
+                if not rep_date.strip():
+                    d["open_n"] += 1
+        out.append(d)
+    out.sort(key=lambda d: (_unit_suffix(d["unit_code"]), d["unit_code"]))
     return jsonify(out)
 
 
@@ -2130,19 +2314,9 @@ def api_unit_list_get(unit_code):
     if not code:
         return jsonify({"error": smsg("fieldRequired", v="unit_code")}), 400
     conn = get_db_connection()
-    rows = conn.execute("""
-        SELECT du.id AS entry_id, du.unit_code, du.note AS unit_note,
-               du.repaired_at, du.created AS linked_at, du.created_by AS linked_by,
-               r.id AS record_id, r.opisProblem, r.opisNaprawa, r.element,
-               r.typ, r.projekt, r.klient, r.model, r.status, r.created,
-               (SELECT COUNT(*) FROM solutions s WHERE s.record_id = r.id) AS solutions_count
-        FROM defect_units du
-        JOIN records r ON r.id = du.record_id
-        WHERE du.unit_code = ?
-        ORDER BY du.id
-    """, (code,)).fetchall()
+    items = _unit_items(conn, code)
     conn.close()
-    return jsonify({"unit_code": code, "items": [dict(r) for r in rows]})
+    return jsonify({"unit_code": code, "items": items})
 
 
 @app.route("/api/unit-lists/<unit_code>/entries", methods=["POST"])
@@ -2184,28 +2358,83 @@ def api_unit_list_add(unit_code):
 
 @app.route("/api/unit-lists/<unit_code>/link", methods=["POST"])
 def api_unit_list_link(unit_code):
-    """Przypięcie istniejącej usterki do egzemplarza."""
+    """Przypięcie istniejącej usterki do egzemplarza (opcjonalnie wariant)
+    albo oznaczenie jej jako seryjnej (scope='range' + range_from/to)."""
     code = _unit_code_ok(unit_code)
     data = request.get_json() or {}
     rec_id = (data.get("record_id") or "").strip()
+    scope = "range" if data.get("scope") == "range" else "unit"
+    sol_id = (data.get("solution_id") or "").strip()
     if not code or not rec_id:
         return jsonify({"error": smsg("fieldRequired", v="record_id")}), 400
+
+    target = (_unit_ps_prefix(code) or code) if scope == "range" else code
+    r_from = (data.get("range_from") or "").strip()
+    r_to = (data.get("range_to") or "").strip()
+    if scope == "range" and not (r_from or r_to):
+        return jsonify({"error": smsg("fieldRequired", v="range")}), 400
+
     conn = get_db_connection()
     cur = conn.cursor()
     if not cur.execute("SELECT 1 FROM records WHERE id=?", (rec_id,)).fetchone():
         conn.close()
         return jsonify({"error": "record not found"}), 404
-    try:
-        cur.execute("""
-            INSERT INTO defect_units (record_id, unit_code, note, created, created_by)
-            VALUES (?, ?, ?, ?, ?)
-        """, (rec_id, code, (data.get("note") or "").strip(),
-              _dt.now().isoformat(timespec="seconds"),
-              data.get("created_by", "")))
-        conn.commit()
-    except sqlite3.IntegrityError:
+    if sol_id and not cur.execute(
+            "SELECT 1 FROM solutions WHERE id=? AND record_id=?",
+            (sol_id, rec_id)).fetchone():
+        conn.close()
+        return jsonify({"error": "solution not found"}), 404
+    # carry_from: konwersja wpisu unit->range — przenieś wariant, notatkę
+    # i datę naprawy źródłowego wpisu, zanim zostanie usunięty przez klienta.
+    carry = None
+    carry_id = data.get("carry_from")
+    if carry_id:
+        carry = cur.execute(
+            "SELECT * FROM defect_units WHERE id=?", (carry_id,)).fetchone()
+    if carry:
+        if not sol_id:
+            sol_id = (carry["solution_id"] or "")
+    note_val = (data.get("note") or "").strip() or \
+        ((carry["note"] or "") if carry else "")
+    rep_units = {}
+    if carry and scope == "range":
+        if (carry["unit_code"] or "").strip() and (
+                (carry["repaired_at"] or "").strip()
+                or (carry["repaired_by"] or "").strip()):
+            rep_units[carry["unit_code"]] = {
+                "date": (carry["repaired_at"] or "").strip(),
+                "by": (carry["repaired_by"] or "").strip()}
+        try:
+            rep_units.update(json.loads(carry["repaired_units"] or "{}"))
+        except Exception:
+            pass
+
+    dup = cur.execute("""
+        SELECT 1 FROM defect_units
+        WHERE record_id=? AND unit_code=? AND COALESCE(solution_id,'')=?
+          AND scope=? AND COALESCE(range_from,'')=? AND COALESCE(range_to,'')=?
+    """, (rec_id, target, sol_id, scope, r_from, r_to)).fetchone()
+    if dup:
         conn.close()
         return jsonify({"error": "already linked", "status": "duplicate"}), 409
+    cur.execute("""
+        INSERT INTO defect_units (record_id, unit_code, solution_id, scope,
+            range_from, range_to, repaired_units, note, created, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (rec_id, target, sol_id, scope, r_from, r_to,
+          json.dumps(rep_units, ensure_ascii=False) if rep_units else "",
+          note_val,
+          _dt.now().isoformat(timespec="seconds"),
+          data.get("created_by", "")))
+    if scope == "range":
+        new_id = cur.lastrowid
+        note_val = _unit_absorb_in_range(
+            cur, rec_id, target, r_from, r_to, sol_id, rep_units, note_val)
+        cur.execute(
+            "UPDATE defect_units SET repaired_units=?, note=? WHERE id=?",
+            (json.dumps(rep_units, ensure_ascii=False) if rep_units else "",
+             note_val, new_id))
+    conn.commit()
     checkpoint_wal(conn)
     conn.close()
     return jsonify({"status": "ok"}), 201
@@ -2213,22 +2442,103 @@ def api_unit_list_link(unit_code):
 
 @app.route("/api/unit-entries/<int:entry_id>", methods=["PATCH"])
 def api_unit_entry_patch(entry_id):
-    """Aktualizacja uwag / daty naprawy pozycji listy."""
+    """Aktualizacja uwag / daty naprawy / wariantu pozycji listy.
+    Dla wpisów seryjnych: unit_repair={code,date} per egzemplarz."""
     data = request.get_json() or {}
     conn = get_db_connection()
     cur = conn.cursor()
+    row = cur.execute(
+        "SELECT scope, repaired_units FROM defect_units WHERE id=?",
+        (entry_id,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "not found"}), 404
     sets, vals = [], []
     if "note" in data:
         sets.append("note = ?")
         vals.append((data.get("note") or "").strip())
+    if "solution_id" in data:
+        sol_id = (data.get("solution_id") or "").strip()
+        if sol_id and not cur.execute(
+                "SELECT 1 FROM solutions WHERE id=?", (sol_id,)).fetchone():
+            conn.close()
+            return jsonify({"error": "solution not found"}), 404
+        sets.append("solution_id = ?")
+        vals.append(sol_id)
     if "repaired_at" in data:
         sets.append("repaired_at = ?")
         vals.append((data.get("repaired_at") or "").strip())
+    if "repaired_by" in data:
+        sets.append("repaired_by = ?")
+        vals.append((data.get("repaired_by") or "").strip())
+    if row["scope"] == "range" and ("range_from" in data or "range_to" in data):
+        r_from = (data.get("range_from") or "").strip()
+        r_to = (data.get("range_to") or "").strip()
+        if not (r_from or r_to):
+            conn.close()
+            return jsonify({"error": "empty range"}), 400
+        sets.append("range_from = ?")
+        vals.append(r_from)
+        sets.append("range_to = ?")
+        vals.append(r_to)
+        try:
+            rep = json.loads(row["repaired_units"] or "{}")
+        except Exception:
+            rep = {}
+        if rep:
+            lo = int(r_from) if r_from.isdigit() else None
+            hi = int(r_to) if r_to.isdigit() else None
+            kept = {}
+            for uc, dt in rep.items():
+                suf = uc.rsplit("-", 1)[-1]
+                n = int(suf) if suf.isdigit() else None
+                if n is not None and (lo is None or n >= lo) and (hi is None or n <= hi):
+                    kept[uc] = dt
+            if kept != rep:
+                sets.append("repaired_units = ?")
+                vals.append(json.dumps(kept, ensure_ascii=False))
+    ur = data.get("unit_repair")
+    if isinstance(ur, dict) and row["scope"] == "range":
+        ucode = _unit_code_ok(ur.get("code"))
+        if ucode:
+            try:
+                rep = json.loads(row["repaired_units"] or "{}")
+            except Exception:
+                rep = {}
+            date = (ur.get("date") or "").strip()
+            by = (ur.get("by") or "").strip()
+            if date or by:
+                prev = rep.get(ucode)
+                if not isinstance(prev, dict):
+                    prev = {"date": prev or "", "by": ""}
+                rep[ucode] = {"date": date or prev.get("date", ""),
+                              "by": by or prev.get("by", "")}
+            else:
+                rep.pop(ucode, None)
+            sets.append("repaired_units = ?")
+            vals.append(json.dumps(rep, ensure_ascii=False))
     if not sets:
         conn.close()
         return jsonify({"error": "nothing to update"}), 400
     vals.append(entry_id)
     cur.execute(f"UPDATE defect_units SET {', '.join(sets)} WHERE id = ?", vals)
+    if row["scope"] == "range" and ("range_from" in data or "range_to" in data):
+        full = cur.execute(
+            "SELECT record_id, unit_code, solution_id, range_from, range_to, "
+            "repaired_units, note FROM defect_units WHERE id=?",
+            (entry_id,)).fetchone()
+        try:
+            rep2 = json.loads(full["repaired_units"] or "{}")
+        except Exception:
+            rep2 = {}
+        note2 = _unit_absorb_in_range(
+            cur, full["record_id"], full["unit_code"], full["range_from"],
+            full["range_to"], full["solution_id"] or "", rep2,
+            full["note"] or "")
+        cur.execute(
+            "UPDATE defect_units SET repaired_units=?, note=? WHERE id=?",
+            (json.dumps(rep2, ensure_ascii=False) if rep2 else "",
+             note2, entry_id))
     conn.commit()
     checkpoint_wal(conn)
     conn.close()
@@ -2253,30 +2563,31 @@ def api_unit_list_export(unit_code):
     if not code:
         return jsonify({"error": "bad unit_code"}), 400
     conn = get_db_connection()
-    rows = conn.execute("""
-        SELECT du.repaired_at, du.note, r.opisProblem, r.status, r.created,
-               (SELECT COUNT(*) FROM solutions s WHERE s.record_id = r.id) AS sols
-        FROM defect_units du JOIN records r ON r.id = du.record_id
-        WHERE du.unit_code = ? ORDER BY du.id
-    """, (code,)).fetchall()
+    items = _unit_items(conn, code)
     conn.close()
     import csv, io as _io
     buf = _io.StringIO()
     w = csv.writer(buf, delimiter=";")
     lang = _app_lang()
-    headers = {"pl": ["Lp", "Usterka", "Status rozwiazania", "Warianty",
-                      "Data naprawy", "Uwagi"],
-               "en": ["No.", "Defect", "Solution status", "Variants",
-                      "Repair date", "Notes"],
-               "de": ["Nr.", "Mangel", "Lösungsstatus", "Varianten",
-                      "Reparaturdatum", "Bemerkungen"]}
+    headers = {"pl": ["Lp", "Usterka", "Wariant", "Seria", "Status rozwiązania",
+                      "Warianty", "Data naprawy", "Naprawił", "Uwagi"],
+               "en": ["No.", "Defect", "Variant", "Series", "Solution status",
+                      "Variants", "Repair date", "Repaired by", "Notes"],
+               "de": ["Nr.", "Mangel", "Variante", "Serie", "Lösungsstatus",
+                      "Varianten", "Reparaturdatum", "Repariert von", "Bemerkungen"]}
     w.writerow(headers.get(lang, headers["pl"]))
-    for i, r in enumerate(rows, 1):
-        w.writerow([i, r["opisProblem"], r["status"], r["sols"],
-                    r["repaired_at"], r["note"]])
+    for i, it in enumerate(items, 1):
+        series = ""
+        if it.get("scope") == "range":
+            series = f"{it['range_from']}-{it['range_to']}"
+        w.writerow([i, it["opisProblem"], it.get("solution_label", ""),
+                    series, it["status"], it["solutions_count"],
+                    it["repaired_at"], it.get("repaired_by", ""),
+                    it["unit_note"]])
     data = buf.getvalue().encode("utf-8-sig")
     return Response(data, mimetype="text/csv", headers={
         "Content-Disposition": f'attachment; filename="Lista_usterek_{code}.csv"'})
+
 
 @app.route("/api/import", methods=["POST"])
 def import_data():
