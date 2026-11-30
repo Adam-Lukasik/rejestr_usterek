@@ -188,6 +188,14 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   kopiowanie na istniejący katalog z opcją „Zastąp wszystkie starsze” (Total
   Commander) potrafi pominąć nowszą treściowo bazę (incydent 29.09: 88 vs 87
   usterek). Kopiując na istniejący katalog — „Zastąp wszystkie”.
+- **Pendrive D:** `D:\rejestrusterek` to gotowa instalacja testowa w układzie
+  paczki (`app/`, `data/`, `Updater.exe`). Ręczna aktualizacja: mirror
+  `build/release/RejestrUsterek/app` → `D:\rejestrusterek\app` (bez ruszania
+  `data`), kopia `Updater.exe`, baza najlepiej przez SQLite backup do
+  `data/rejestr_usterek.db`, Baza wiedzy robocopy `/E` do `data/Baza wiedzy`.
+  Archiwum paczek: `D:\aktualizacja_X.Y.Z` (zip + latest.json). W Git Bash
+  robocopy wymaga `MSYS2_ARG_CONV_EXCL='*'`, inaczej `/MIR` zamienia się w ścieżkę.
+
 - Komunikaty commitów po polsku, krótko, konwencja jak w `git log`.
 - Konwersacje Devina NIE migrują między maszynami — ten plik jest pamięcią
   długoterminową; aktualizować przy zmianach workflow/struktury.
