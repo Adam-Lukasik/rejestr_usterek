@@ -145,7 +145,7 @@ app = Flask(__name__)
 # Limit uploadu dla paczek synchronizacyjnych / backupów (baza + Baza wiedzy)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 # Epoka danych Zuken: podbić, gdy wydanie wymaga ponownej generacji
 # zestawień + skanu kontroli schematów (nowe/zmienione detektory,
 # format cache PDF, łatki itd.). Zwykłe poprawki UI/tekstów -> bez zmiany.
@@ -1909,6 +1909,26 @@ def save_lists():
     checkpoint_wal(conn)
     conn.close()
     return jsonify({"status": "ok"})
+
+@app.route("/api/records/rename-field", methods=["POST"])
+def rename_records_field():
+    """Masowa zmiana wartości słownikowej w rekordach (zmiana nazwy
+    w Słownikach): field typ|klient|model, old -> new."""
+    data = request.get_json() or {}
+    field = (data.get("field") or "").strip()
+    old = (data.get("old") or "").strip()
+    new = (data.get("new") or "").strip()
+    if field not in ("typ", "klient", "model") or not old or not new:
+        return jsonify({"error": smsg("fieldRequired", v="field/old/new")}), 400
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute(f"UPDATE records SET {field}=? WHERE {field}=?", (new, old))
+    n = cur.rowcount
+    conn.commit()
+    checkpoint_wal(conn)
+    conn.close()
+    return jsonify({"status": "ok", "updated": n})
+
 
 # ═══════════════════════════════════════════════════════════════════
 # USTERKI (RECORDS)
