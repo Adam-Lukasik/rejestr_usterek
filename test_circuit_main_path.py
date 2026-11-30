@@ -217,6 +217,13 @@ else:
                   for _h3 in _mp3.get("hops") or []),
           str(sorted(_hc3)))
 
+    _fr24 = trace("PS012056", "FR24") or {}
+    _sw3 = [h for h in ((_fr24.get("main_path") or {}).get("hops") or [])
+            if h.get("internal") == "switch"]
+    check("PS012056/FR24: tor przechodzi przez przycisk S106",
+          bool(_sw3) and any("S106" in (h.get("internal_label") or "") for h in _sw3),
+          str([h.get("internal_label") for h in _sw3]))
+
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):
     skip("dane PS012732", "brak projektu w bazie")

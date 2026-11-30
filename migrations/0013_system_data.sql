@@ -1,5 +1,5 @@
 -- Wygenerowano automatycznie przez tools/export_migrations.py
--- Data: 2026-11-16T21:19:25
+-- Data: 2026-11-30T18:09:12
 -- UWAGA: DELETE+INSERT — tabele systemowe są zarządzane centralnie,
 -- ich stan po migracji jest identyczny jak w dev-bazie.
 
@@ -1540,6 +1540,7 @@ INSERT OR REPLACE INTO zuken_data_patches (ps_code, kind, payload, status, sourc
 INSERT OR REPLACE INTO zuken_data_patches (ps_code, kind, payload, status, source, issue_id, note, created_by, created_at, updated_at, uid) VALUES ('PS011871', 'connection', '{"from_device": "=CAB+TWR-RT3", "from_pin": "1", "to_device": "=BOX+TWR-U9", "to_pin": "2", "signal": "34163", "wire_number": "34163", "link": "stud"}', 'active', 'core', NULL, 'przewód 34163: szpilka szyny U9:2 (jak RT111) -> RT3 ISOLATOR SWITCH FEED; odtworzone — poprzednia łatka zagubiona', 'Devin', '2026-11-15T15:22:03', '2026-11-15T15:22:03', '287e54ad677f43859799742959db8c68');
 INSERT OR REPLACE INTO zuken_data_patches (ps_code, kind, payload, status, source, issue_id, note, created_by, created_at, updated_at, uid) VALUES ('PS011871', 'connection', '{"from_device": "=CAB+TWR-RT3", "from_pin": "1", "to_device": "=BOX+TWR-U9", "to_pin": "2", "signal": "34163", "wire_number": "34163", "link": "stud"}', 'active', 'core', NULL, 'przewód 34163: szpilka szyny U9:2 (jak RT111) -> RT3 ISOLATOR SWITCH FEED; odtworzone — poprzednia łatka zagubiona', 'Devin', '2026-11-15T15:22:03', '2026-11-15T15:22:03', 'e3e46a6bab3b4dbf9e068b00814a5f79');
 INSERT OR REPLACE INTO zuken_data_patches (ps_code, kind, payload, status, source, issue_id, note, created_by, created_at, updated_at, uid) VALUES ('PS012732', 'connection', '{"from_device": "=CAB+FSI-RT51", "from_pin": "1", "link": "stud", "to_device": "-A22", "to_pin": "1"}', 'active', 'core', 181, '', 'Adam Łukasik', '2026-11-16T07:12:27', '2026-11-16T07:12:27', '52b666d1fba34406abe872fab36eb9e0');
+INSERT OR REPLACE INTO zuken_data_patches (ps_code, kind, payload, status, source, issue_id, note, created_by, created_at, updated_at, uid) VALUES ('PS012056', 'device_link', '{"device": "=PRE+ARMR-FR24", "pin_a": "1", "device_b": "=PRE+ARMR-FR25", "pin_b": "1", "label": "S106 RAFI TASTER"}', 'active', 'core', NULL, 'Potwierdzone przez Adama: FR24/FR25 to końcówki przycisku RAFI -S106 (BOM 1.10.001.001/0301).', 'Devin', '2026-11-30T18:08:42', '2026-11-30T18:08:42', '24a26b4b6cbe4435b204402de9742bfe');
 
 CREATE TABLE IF NOT EXISTS zuken_ps_meta (
             ps_code TEXT PRIMARY KEY,
