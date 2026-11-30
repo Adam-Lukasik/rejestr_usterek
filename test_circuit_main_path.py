@@ -167,6 +167,56 @@ else:
     check("X132: tylko kandydaci sygnałowi",
           all(c["kind"] == "signal" for c in (cp.get("main_candidates") or [])))
 
+# PS012056 — folder projektu zawiera pliki bazowe PS012055. Numer X168
+# powtarza się w EoE, więc fallback do wszystkich projektów sklejał obie
+# wiązki (=MAIN+FSI-X168 z =CAB+ARL-X168). To jest regresja izolacji projektu.
+probe3 = trace("PS012056", "X168")
+if not (probe3 and probe3.get("ok") and probe3.get("loads")):
+    skip("dane PS012056", "brak projektu w bazie")
+else:
+    import json as _json3
+    _db3 = z.get_db()
+    _rows3 = z._ps_project_rows(_db3.cursor(), "PS012056")
+    _db3.close()
+    _files3 = [r.get("filename") or "" for r in _rows3]
+    check("PS012056: XLSX tylko z folderu projektu",
+          bool(_files3) and any("PS012055" in f for f in _files3)
+          and not any("EoE" in f or "WELSH" in f for f in _files3),
+          str(_files3))
+    _blob3 = _json3.dumps(probe3, ensure_ascii=False)
+    check("PS012056/X168: brak wiązki EoE w odpowiedzi",
+          "=CAB+ARL" not in _blob3)
+    _x168 = next((l for l in probe3["loads"] if l.get("device") == "=MAIN+FSI-X168"), None)
+    check("PS012056/X168: właściwe złącze/dioda z projektu",
+          bool(_x168), str((probe3.get("loads") or [{}])[0].get("device")))
+    _pins3 = {p["pin"]: p for p in (_x168 or {}).get("pins", [])}
+    check("PS012056/X168: obie strony elementu (piny 1/2)",
+          {"1", "2"} <= set(_pins3), str(sorted(_pins3)))
+    check("PS012056/X168: pin 1 idzie do sieci Shoreline",
+          any(e.get("clean") in ("X108", "X116", "X1002")
+              for e in _pins3.get("1", {}).get("ends", [])))
+    check("PS012056/X168: pin 2 idzie do sieci emergency start",
+          any(e.get("clean") in ("X107", "X110", "FR24")
+              for e in _pins3.get("2", {}).get("ends", [])))
+    check("PS012056/X168: FR24 jest końcówką tulejkową, nie bezpiecznikiem",
+          not any(e.get("clean") == "FR24" and e.get("role") == "fuse"
+                  for p in _pins3.values() for e in p.get("ends", [])))
+    _cm3 = (probe3.get("conn_meta") or {}).get("X168") or {}
+    check("PS012056/X168: metadane 2-pin 180907-0, nie 40-pin EoE",
+          _cm3.get("pins") == 2 and _cm3.get("article") == "180907-0",
+          str(_cm3)[:180])
+    _mp3 = probe3.get("main_path") or {}
+    _hc3 = set()
+    for _h3 in _mp3.get("hops") or []:
+        _hc3.add(_h3.get("from_clean"))
+        _hc3.add(_h3.get("to_clean"))
+    check("PS012056/X168: dioda jest w torze głównym, nie tylko w odnodze",
+          "X168" in _hc3
+          and any(_h3.get("internal") == "device"
+                  and (_h3.get("internal_label") or "").split()[:1] == ["X168"]
+                  for _h3 in _mp3.get("hops") or []),
+          str(sorted(_hc3)))
+
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):
     skip("dane PS012732", "brak projektu w bazie")

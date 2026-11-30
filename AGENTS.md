@@ -314,7 +314,7 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   łączy BOM-y wszystkich projektów i alfabetycznie wygrywał cudzy kod
   (=CAB+BSI-FH15 z Walii zamiast =CAB+TWR-FH15 z EoE → holder_real bez
   przewodów).
-- Oprawki -FH/-FR vs osadzony bezpiecznik: `rating` wiersza oprawki w
+- Oprawki -FH vs osadzony bezpiecznik: `rating` wiersza oprawki w
   `zuken_ps_fuses` to KATALOGOWY limit gniazda sparsowany z opisu
   ('up to 30A' w 'FUSE HOLDER ... 12/24VDC'), NIE prąd bezpiecznika.
   Adam chce widzieć tylko faktyczny element: `_fuse_holder_fuses()`
@@ -332,7 +332,12 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   generyczne 'Obwód instalacji'. Niesparowane oprawki zostają jako
   `is_holder` (+ew. `fuse_in` z odwrotności holder_real) — frontend
   rysuje chip 'gniazdo bezpiecznika' zamiast badge'a prądu/typu; opisy
-  oprawek i holder_description też czyszczone.
+  oprawek i holder_description też czyszczone. Kody -FR NIE są oprawkami
+  bezpieczników: w BOM projektów to końcówki tulejkowe/fastony
+  (wire-end ferrule); `_CIRCUIT_FUSE_RE`/`_FUSE_HOLDER_RE` obejmują
+  tylko F/FH/U. Pary FR24/FR25 bywają szpilkami przełącznika spoza
+  raportu i wymagają łatki `device_link` (np. S300/S106), ale sama
+  końcówka nie jest topikiem.
 - Pozycje bezpieczników w skrzynkach NIEWIDOCZNE w raporcie połączeń
   (boxy COMMS IGN/PERM na str. 42 PS011871 — raport agreguje wyjścia do
   -SP31/-SP32): `_pdf_page_text_positions` (tokeny z XY: etykiety + prądy
@@ -341,7 +346,8 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   prądów w jednym y → split po przerwie x>40 na osobne boxy; tylko
   standardowe prądy z `_STD_AMPS`; >=3 pozycje; out_dev = najbliższa
   etykieta -X/-RT/-SP w kolumnie poniżej, ale NIE -FH/-FR/-U/-F — to
-  modelowane oprawki). `_populate_ps_box_fuses` (w generate_...):
+  oprawki albo końcówki/modelowane elementy, nie wyjścia boxa).
+  `_populate_ps_box_fuses` (w generate_...):
   `zuken_ps_box_fuses` z nazwą boxa z opisów przy wyjściach (out_desc
   'COMMS IGN'/'COMMS PERM', fallback sygnał; suffiks -N przy kolizji).
   Komórka = litera NAD kolumną + cyfra POD nią (końce gniazda siatki
@@ -630,8 +636,14 @@ wielopinowych):
   pierwszy = `main_path`. Para kotwic: biegun baterii `+` (`batt`) ma rangę 0,
   szpilka urządzenia 1; remis rozstrzyga najkrótsza trasa. Odbiornik z
   zasilaniem i masą na różnych pinach dostaje syntetyczny przeskok
-  `internal='device'` (frontend zwija go w jeden węzeł z dwoma pinami).
-  Kandydaci niosą tylko indeksy końców (`li/pi/ei`) + `hops` — końce są w `loads`.
+  `internal='device'` (frontend zwija go w jeden węzeł z dwoma pinami);
+  ten sam przeskok dostaje 2-pinowy element szeregowy z „diod” w funkcji
+  (X168 dioda shoreline — obie strony są plusem/sygnałem, ale prąd i tak
+  przechodzi przez element). Kandydaci niosą tylko indeksy końców
+  (`li/pi/ei`) + `hops` — końce są w `loads`. Projekty XLSX dla jawnego PS
+  wybiera `_ps_project_rows` przede wszystkim z manifestu folderu KB
+  (plik bazowy PS012055 w folderze PS012056); NIE wolno wracać do fallbacku
+  „wszystkie projekty” — powtarzalne kody złączy sklejały wiązki klientów.
 - Frontend: `circuitMainSelected/circuitMainBlockHtml/circuitSelectMain`
   (`cp._sel` = wybrany kandydat), chipy „Inne obwody przez ten punkt",
   odnogi grupowane nagłówkami klas (ZASILANIE/ODBIORNIKI/MASA/…),

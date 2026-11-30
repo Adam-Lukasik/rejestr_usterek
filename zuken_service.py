@@ -1021,6 +1021,7 @@ def import_zuken_xlsx(filepath, ps_code=None, lang="pl", has_wire_len_src=False)
         ON CONFLICT(filename) DO UPDATE SET
             project_name=excluded.project_name,
             client=excluded.client,
+            ps_codes=excluded.ps_codes,
             revision_date=excluded.revision_date,
             revision_name=excluded.revision_name,
             imported_at=excluded.imported_at;
@@ -1433,6 +1434,7 @@ def import_zuken_bom_xlsx(filepath, ps_code=None, lang="pl"):
         ON CONFLICT(filename) DO UPDATE SET
             project_name=excluded.project_name,
             client=excluded.client,
+            ps_codes=excluded.ps_codes,
             revision_date=excluded.revision_date,
             revision_name=excluded.revision_name,
             imported_at=excluded.imported_at;
@@ -6343,18 +6345,17 @@ def find_matching_projects(ps_code=None, client=None):
     cur = conn.cursor()
     cur.execute("SELECT * FROM zuken_projects ORDER BY revision_date DESC, id DESC;")
     all_projs = [dict(r) for r in cur.fetchall()]
-    conn.close()
 
     if not all_projs:
+        conn.close()
         return []
 
     matched = []
-    # 1. Dopasowanie po PS
+    # 1. Dopasowanie po PS — manifest folderu KB rozumie też pliki projektu
+    # bazowego (PS012055 w folderze PS012056). Brak trafienia dla jawnego PS
+    # musi zostać pusty: fallback do wszystkich projektów mieszał obce wiązki.
     if ps_code:
-        ps_clean = str(ps_code).strip().upper()
-        for p in all_projs:
-            if ps_clean in (p.get("ps_codes") or "").upper() or ps_clean in (p.get("project_name") or "").upper():
-                matched.append(p)
+        matched = _ps_project_rows(cur, ps_code)
 
     # 2. Dopasowanie po Kliencie
     if not matched and client:
@@ -6365,9 +6366,13 @@ def find_matching_projects(ps_code=None, client=None):
                 matched.append(p)
             elif any(k in cl_clean for k in ["LAS", "LONDON"]) and "LAS" in p_cl:
                 matched.append(p)
+    conn.close()
 
-    # 3. Jeśli brak specyficznego dopasowania, zwróć aktywne projekty
-    return matched if matched else all_projs
+    # Tryb bez wybranego projektu zachowuje dotychczasowe „wszystkie”;
+    # dla jawnego PS/klienta brak trafienia jest bezpieczniejszy niż zgadywanie.
+    if matched or ps_code or client:
+        return matched
+    return all_projs
 
 
 def format_wire_length(val, lang="pl"):
@@ -7425,19 +7430,10 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
     conn = get_db()
     cur = conn.cursor()
 
-    # Znajdź projekty powiązane z tym PS
-    cur.execute("""
-        SELECT id, filename, project_name, client, revision_name
-        FROM zuken_projects
-        WHERE ps_codes LIKE ? OR filename LIKE ?
-        ORDER BY id DESC;
-    """, (f"%{ps_code}%", f"%{ps_code}%"))
-    projects = [dict(r) for r in cur.fetchall()]
-
-    if not projects:
-        # Fallback jeśli domyślny projekt nie ma przypisanego numeru PS w nazwie
-        cur.execute("SELECT id, filename, project_name, client, revision_name FROM zuken_projects ORDER BY id DESC;")
-        projects = [dict(r) for r in cur.fetchall()]
+    # Projekty powiązane z tym PS (manifest folderu KB ma pierwszeństwo;
+    # bez fallbacku do wszystkich projektów — powtarzalne numery złączy
+    # sklejały wiązki różnych klientów w jedno zestawienie)
+    projects = _ps_project_rows(cur, ps_code)
 
     conn_proj_ids = [p["id"] for p in projects if "bom" not in p["filename"].lower()]
     bom_proj_ids = [p["id"] for p in projects if "bom" in p["filename"].lower()]
@@ -8260,17 +8256,57 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
     }
 
 
+def _ps_project_rows(cur, ps_code):
+    """Wiersze zuken_projects należące do PS.
+
+    Pierwszeństwo ma manifest Bazy wiedzy (zuken_kb_files): plik leżący
+    w folderze PS012056 może nosić numer projektu bazowego PS012055 i nadal
+    jest właściwym źródłem dla PS012056. Dopasowanie po ps_codes/nazwie jest
+    fallbackiem dla starszych baz bez manifestu. Dla jawnie wybranego PS nie
+    wolno wracać do wszystkich projektów — numer złącza (np. X168) powtarza
+    się między klientami i fallback sklejał obce wiązki w jeden graf.
+    """
+    ps = str(ps_code or "").strip().upper()
+    if not ps:
+        cur.execute("SELECT * FROM zuken_projects ORDER BY id DESC;")
+        return [dict(r) for r in cur.fetchall()]
+
+    projects = []
+    try:
+        kb_rows = cur.execute("""
+            SELECT rel_path, kind FROM zuken_kb_files
+            WHERE UPPER(TRIM(ps_code)) = ? AND kind IN ('conn', 'bom')
+            ORDER BY rel_path;
+        """, (ps,)).fetchall()
+    except sqlite3.OperationalError:
+        kb_rows = []
+    filenames = []
+    for kr in kb_rows:
+        name = os.path.basename((kr["rel_path"] or "").replace("/", os.sep))
+        if name and name not in filenames:
+            filenames.append(name)
+    if filenames:
+        ph = ",".join("?" for _ in filenames)
+        cur.execute(f"""
+            SELECT * FROM zuken_projects
+            WHERE filename IN ({ph})
+            ORDER BY id DESC;
+        """, filenames)
+        projects = [dict(r) for r in cur.fetchall()]
+
+    if not projects:
+        cur.execute("""
+            SELECT * FROM zuken_projects
+            WHERE ps_codes LIKE ? OR filename LIKE ?
+            ORDER BY id DESC;
+        """, (f"%{ps}%", f"%{ps}%"))
+        projects = [dict(r) for r in cur.fetchall()]
+    return projects
+
+
 def _ps_project_ids(cur, ps_code):
     """ID projektów Zuken powiązanych z PS: (ids połączeń, ids BOM)."""
-    cur.execute("""
-        SELECT id, filename FROM zuken_projects
-        WHERE ps_codes LIKE ? OR filename LIKE ?
-        ORDER BY id DESC;
-    """, (f"%{ps_code}%", f"%{ps_code}%"))
-    projects = cur.fetchall()
-    if not projects:
-        cur.execute("SELECT id, filename FROM zuken_projects ORDER BY id DESC;")
-        projects = cur.fetchall()
+    projects = _ps_project_rows(cur, ps_code)
     conn_ids = [r["id"] for r in projects if "bom" not in (r["filename"] or "").lower()]
     bom_ids = [r["id"] for r in projects if "bom" in (r["filename"] or "").lower()]
     return conn_ids, bom_ids
@@ -8718,8 +8754,10 @@ _CONN_TYPE_FILLER = re.compile(
     r"|crimp|terminal|positions?|pos\.?|pitch|dual|row|assembly|assy"
     r"|genuine|system|only|multi|interlok)\b", re.IGNORECASE)
 
-_CIRCUIT_FUSE_RE = re.compile(r"^(FH?|FR|U)\d", re.IGNORECASE)
-_FUSE_HOLDER_RE = re.compile(r"^F[HR]\d", re.IGNORECASE)   # oprawka -FH/-FR
+_CIRCUIT_FUSE_RE = re.compile(r"^(FH?|U)\d", re.IGNORECASE)
+# -FR to w danych E3 końcówka tulejkowa (wire-end ferrule), nie oprawka
+# bezpiecznika — wszystkie wpisy BOM FR* w projektach to ferrule/fastony.
+_FUSE_HOLDER_RE = re.compile(r"^FH\d", re.IGNORECASE)   # oprawka -FH
 _FUSE_ELEM_RE = re.compile(r"^F\d", re.IGNORECASE)         # element topikowy -F
 # Katalogowy limit obciążalności gniazda w opisie artykułu ('up to 30A') —
 # mylący, bo to nie prąd osadzonego bezpiecznika (FH15: max 30A, F19 20A).
@@ -11867,6 +11905,17 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                        for li, ld in enumerate(loads_out[:3])
                        if (ld.get("device") or "") in set(relay_edges)}
 
+        # 2-pinowe elementy szeregowe z diodą (X168): dla nich obwodem
+        # głównym jest zawsze przejście między pinami zapytanego elementu,
+        # a nie najkrótsza para odbiorników na tej samej odnodze splice'a.
+        _series_li = set()
+        for _sli, _sld in enumerate(loads_out[:3]):
+            _series_txt0 = "{} {}".format(_sld.get("function") or "",
+                                          _sld.get("desc") or "")
+            if (len(_sld.get("pins") or []) == 2
+                    and re.search(r"\bdiod", _series_txt0, re.IGNORECASE)):
+                _series_li.add(_sli)
+
         found = []
         for i, ca0 in enumerate(sel):
             for cb0 in sel[i + 1:]:
@@ -11895,8 +11944,15 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                         or (adj.get(sb) or {}).get(sa)
                     if row is None:
                         # odbiornik: zasilanie na jednym pinie, masa na
-                        # drugim — prąd płynie PRZEZ aparat (krawędź 'device')
-                        if _is_ground(a) == _is_ground(b):
+                        # drugim — prąd płynie PRZEZ aparat (krawędź 'device').
+                        # Element szeregowy 2-pinowy (np. dioda X168) też jest
+                        # przejściem między swoimi pinami, mimo że obie strony
+                        # są w torze plusa/sygnału — bez tego wyjątku ścieżka
+                        # główna omijała zapytany element i sklejała odnogi
+                        # dopiero za splice'em.
+                        series_dev = (ca[1] == cb[1] and ca[2] != cb[2]
+                                      and ca[1] in _series_li)
+                        if _is_ground(a) == _is_ground(b) and not series_dev:
                             continue
                         row = {"_internal": "device",
                                "_internal_label": clean_device_code(sa[0]) or sa[0]}
@@ -11921,7 +11977,9 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                 # (zasilanie ↔ odbiornik) ma pierwszeństwo
                 blk_split = int(L > 1 and (clean_device_code(na[L - 1][0])
                                            or na[L - 1][0]) in block_cleans)
-                score = (blk_split, _anchor_rank(a) + _anchor_rank(b),
+                series_pen = int(ca[1] == cb[1] and ca[1] in _series_li
+                                 and ca[2] == cb[2])
+                score = (series_pen, blk_split, _anchor_rank(a) + _anchor_rank(b),
                          len(a["path"]) + len(b["path"]))
                 found.append((score, hops, ca, cb))
         found.sort(key=lambda f: f[0])
