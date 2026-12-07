@@ -2675,7 +2675,13 @@ def _unit_report_build(conn, ps, units):
         us = sorted(d["units"], key=lambda c: (_unit_suffix(c).zfill(8), c))
         rep = [c for c in us if d["units"][c]["date"]]
         opn = [c for c in us if not d["units"][c]["date"]]
-        notes = [f"{_unit_suffix(c)}: {d['units'][c]['note']}" for c in us if d["units"][c]["note"]]
+        by_note = {}
+        for c in us:
+            for part in d["units"][c]["note"].split("; "):
+                if part.strip():
+                    by_note.setdefault(part.strip(), []).append(c)
+        notes = [(txt if len(cs) == len(us) else f"{_unit_compress(cs)}: {txt}")
+                 for txt, cs in by_note.items()]
         rows.append({
             "record_id": d["record_id"], "opis": d["opis"], "typ": d["typ"],
             "element": d["element"], "solutions": d["solutions"],
