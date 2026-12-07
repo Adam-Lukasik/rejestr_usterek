@@ -6772,16 +6772,16 @@ async function unitReportPdf() {
     rep = await apiCall(`/api/unit-report?${unitReportQuery()}`);
   } catch (e) { showToast(t('ulist.loadError'), 'warning'); return; }
   const tt = rep.totals || {};
-  const tag = (txt, bg) => `<span style="display:inline-block; padding:1px 8px; border-radius:9px; background:${bg}; font-weight:700; font-size:11px;">${escapeHtml(txt)}</span>`;
+  const tag = (txt, bg) => `<span style="display:inline-block; padding:1px 8px; border-radius:9px; background:${bg}; font-weight:700;">${escapeHtml(txt)}</span>`;
   const rows = (rep.defects || []).map((r, i) => `
     <tr>
       <td style="text-align:center;">${i + 1}</td>
-      <td>${escapeHtml(r.opis)}<div style="font-size:10.5px; color:#444;">${escapeHtml([r.typ, r.element].filter(Boolean).join(' · '))}</div></td>
-      <td style="font-size:11px;">${(r.solutions || []).map(escapeHtml).join('<br>') || '—'}</td>
-      <td style="text-align:center; font-weight:800; font-size:14px;">${r.count}</td>
+      <td>${escapeHtml(r.opis)}</td>
+      <td>${(r.solutions || []).map(escapeHtml).join('<br>') || '—'}</td>
+      <td style="text-align:center; font-weight:700;">${r.count}</td>
       <td style="text-align:center; white-space:nowrap;">${r.open_n ? tag(`${r.repaired_n}/${r.count}`, '#ffe0b2') : tag(`${r.repaired_n}/${r.count} ✓`, '#c6efce')}</td>
-      <td style="font-size:11px;">${escapeHtml(r.units_label)}${r.open_n ? `<div style="color:#b45309; font-weight:700;">do zrobienia: ${escapeHtml(r.open_label)}</div>` : ''}</td>
-      <td style="font-size:10.5px;">${escapeHtml((r.notes || []).join('; '))}</td>
+      <td>${escapeHtml(r.units_label)}${r.open_n ? `<div style="color:#b45309; font-weight:700;">do zrobienia: ${escapeHtml(r.open_label)}</div>` : ''}</td>
+      <td>${escapeHtml((r.notes || []).join('; '))}</td>
     </tr>`).join('');
   const box = document.getElementById('print-unit-list');
   box.innerHTML = `
@@ -6799,7 +6799,7 @@ async function unitReportPdf() {
         </div>
       </div>
       <div style="font-size:12.5px; margin-bottom:10px;">Usterek: <b>${tt.defects}</b> &nbsp;|&nbsp; pozycji (usterka × egzemplarz): <b>${tt.items}</b> &nbsp;|&nbsp; naprawionych: <b>${tt.repaired}</b> &nbsp;|&nbsp; do zrobienia: <b>${tt.open}</b></div>
-      <table style="width:100%; border-collapse:collapse; font-size:12px;" border="1" cellpadding="5" cellspacing="0">
+      <table style="width:100%; border-collapse:collapse; font-size:12px; table-layout:fixed;" border="1" cellpadding="5" cellspacing="0">
         <thead>
           <tr style="background:#eee;">
             <th style="width:30px;">Lp</th>
