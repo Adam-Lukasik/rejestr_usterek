@@ -2351,6 +2351,7 @@
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <input id="unit-new-code" placeholder="PS011871-236" style="padding:7px 12px; border-radius:var(--radius-md); border:1px solid var(--border); background:var(--bg-card-subtle); font-size:13px; font-weight:700; color:var(--text-main); width:170px; text-transform:uppercase;" onkeydown="if(event.key==='Enter'){event.preventDefault();unitSelect(this.value);}">
+              <button type="button" class="btn-secondary-action" style="padding:7px 14px; font-size:12.5px;" onclick="unitReportOpen()">📊 <span data-i18n="ulist.report">Zestawienie</span></button>
               <button type="button" class="btn-primary-action" style="padding:7px 14px; font-size:12.5px;" onclick="unitSelect(document.getElementById('unit-new-code').value)">＋ <span data-i18n="ulist.newList">Nowa lista</span></button>
             </div>
           </div>
@@ -6277,10 +6278,16 @@ function renderUnitList() {
     box.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-muted); font-size:12.5px; background:var(--bg-card); border:1px dashed var(--border); border-radius:var(--radius-md);">${escapeHtml(t('ulist.noItems'))}</div>`;
     return;
   }
-  box.innerHTML = `
+  const doneN = items.filter(r => (r.repaired_at || '').trim()).length;
+  const allDone = doneN === items.length;
+  const summary = `<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; font-size:13px; font-weight:700; color:${allDone ? '#059669' : '#b45309'};">
+      <span style="padding:3px 12px; border-radius:12px; background:${allDone ? 'rgba(16,185,129,.12)' : 'rgba(245,158,11,.12)'}; border:1px solid ${allDone ? 'rgba(16,185,129,.4)' : 'rgba(245,158,11,.45)'};">${allDone ? '✅' : '🟠'} ${escapeHtml(t('ulist.doneSummary', { done: doneN, total: items.length, left: items.length - doneN }))}</span>
+    </div>`;
+  box.innerHTML = summary + `
     <table style="width:100%; border-collapse:collapse; background:var(--bg-card); border-radius:var(--radius-md); overflow:hidden; border:1px solid var(--border);">
       <thead>
         <tr style="background:var(--bg-card-subtle); font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-muted);">
+          <th style="padding:8px 6px; width:44px; text-align:center;" title="${escapeHtml(t('ulist.markDone'))}">✔</th>
           <th style="padding:8px 10px; width:36px; text-align:center;">${t('ulist.colLp')}</th>
           <th style="padding:8px 10px; text-align:left;">${t('ulist.colDefect')}</th>
           <th style="padding:8px 10px; text-align:left; width:190px;">${t('ulist.colSol')}</th>
@@ -6305,11 +6312,13 @@ function renderUnitList() {
                 <input id="urep-date-${r.entry_id}" type="date" value="${escapeHtml(r.repaired_at || '')}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:12px; width:125px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: this.value, repaired_by: document.getElementById('urep-by-${r.entry_id}').value})">
                 <select id="urep-by-${r.entry_id}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:11.5px; width:125px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: document.getElementById('urep-date-${r.entry_id}').value, repaired_by: this.value})">${unitTechOptions(curBy)}</select>
               </div>`;
+          const done = !!(r.repaired_at || '').trim();
           return `
-          <tr style="border-top:1px solid var(--border);">
+          <tr style="border-top:1px solid var(--border); ${done ? 'background:rgba(16,185,129,.09); box-shadow:inset 4px 0 0 #10b981;' : 'box-shadow:inset 4px 0 0 #f59e0b;'}">
+            <td style="padding:8px 6px; text-align:center;"><input type="checkbox" ${done ? 'checked' : ''} title="${escapeHtml(t('ulist.markDone'))}" style="width:22px; height:22px; cursor:pointer; accent-color:#10b981;" onchange="unitToggleDone(${r.entry_id}, this.checked, ${isRange})"></td>
             <td style="padding:8px 10px; text-align:center; font-weight:700; color:var(--text-muted);">${i + 1}</td>
             <td style="padding:8px 10px;">
-              <div style="font-size:13px; font-weight:600; color:var(--text-main);">${escapeHtml(r.opisProblem || '')}</div>
+              <div style="font-size:13px; font-weight:600; color:var(--text-main);">${escapeHtml(r.opisProblem || '')}${done ? ` <span style="font-size:10.5px; font-weight:800; color:#059669;">✓ ${escapeHtml(t('ulist.doneBadge'))}</span>` : ''}</div>
               <div style="font-size:11px; color:var(--text-muted);">${escapeHtml([r.typ, r.element, r.projekt].filter(Boolean).join(' · '))}</div>
               ${serBadge}
             </td>
@@ -6549,6 +6558,17 @@ function unitTechOptions(current) {
   return opts.join('');
 }
 
+function unitToggleDone(entryId, checked, isRange) {
+  const it = UNIT_STATE.items.find(x => x.entry_id === entryId);
+  if (!it) return;
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const date = checked ? today : '';
+  const by = checked ? (it.repaired_by || (STATE.activeUser || {}).full_name || '') : '';
+  const patch = isRange ? {unit_repair: {code: UNIT_STATE.unit, date, by}} : {repaired_at: date, repaired_by: by};
+  unitPatchEntry(entryId, patch);
+}
+
 function unitPatchRangeRepair(entryId) {
   const d = document.getElementById(`urep-date-${entryId}`);
   const b = document.getElementById(`urep-by-${entryId}`);
@@ -6572,6 +6592,7 @@ async function unitPatchEntry(entryId, patch) {
         it.repaired_by = patch.unit_repair.by;
       }
     }
+    if (it && (patch.repaired_at !== undefined || patch.unit_repair)) renderUnitList();
   } catch (e) {
     showToast(t('ulist.addError'), 'warning');
   }
@@ -6652,6 +6673,171 @@ async function unitPrint() {
   } catch (e) { printed = false; }
   if (!printed) window.print();
   setTimeout(() => document.body.classList.remove('printing-units'), 8000);
+}
+
+/* ── Zestawienie usterek serii / wybranych egzemplarzy (PDF + Excel) ── */
+const UNIT_REPORT = { ps: '', avail: [], mode: 'all', picked: new Set() };
+
+function unitReportQuery() {
+  const q = new URLSearchParams({ ps: UNIT_REPORT.ps });
+  if (UNIT_REPORT.mode === 'pick') q.set('units', [...UNIT_REPORT.picked].join(','));
+  return q.toString();
+}
+
+async function unitReportOpen() {
+  const ps = STATE.lastSelectedPS || '';
+  if (!ps) { showToast(t('ulist.reportNoPs'), 'warning'); return; }
+  UNIT_REPORT.ps = ps;
+  UNIT_REPORT.mode = 'all';
+  try {
+    const res = await apiCall(`/api/unit-report?ps=${encodeURIComponent(ps)}`);
+    UNIT_REPORT.avail = res.available_units || [];
+  } catch (e) { UNIT_REPORT.avail = []; }
+  UNIT_REPORT.picked = new Set(UNIT_REPORT.avail);
+  let el = document.getElementById('unit-report-modal');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'unit-report-modal';
+    el.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:9999; display:flex; align-items:center; justify-content:center;';
+    el.onclick = ev => { if (ev.target === el) unitReportClose(); };
+    document.body.appendChild(el);
+  }
+  el.style.display = 'flex';
+  unitReportRender();
+}
+
+function unitReportClose() {
+  const el = document.getElementById('unit-report-modal');
+  if (el) el.style.display = 'none';
+}
+
+function unitReportSetMode(m) {
+  UNIT_REPORT.mode = m;
+  unitReportRender();
+}
+
+function unitReportToggle(code, on) {
+  if (on) UNIT_REPORT.picked.add(code); else UNIT_REPORT.picked.delete(code);
+  unitReportRender();
+}
+
+function unitReportPickAll(on) {
+  UNIT_REPORT.picked = new Set(on ? UNIT_REPORT.avail : []);
+  unitReportRender();
+}
+
+function unitReportRender() {
+  const el = document.getElementById('unit-report-modal');
+  if (!el) return;
+  const R = UNIT_REPORT, pick = R.mode === 'pick';
+  const n = pick ? R.picked.size : R.avail.length;
+  const ok = n > 0;
+  const btn = 'padding:8px 16px; font-size:13px;';
+  el.innerHTML = `
+    <div style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:var(--radius-lg); padding:20px 24px; width:min(560px, 94vw); max-height:88vh; overflow-y:auto; box-shadow:var(--shadow-md);">
+      <div style="font-size:17px; font-weight:800; margin-bottom:2px;">📊 ${escapeHtml(t('ulist.reportTitle'))}</div>
+      <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:14px;">${escapeHtml(R.ps)}</div>
+      <label style="display:flex; gap:8px; align-items:center; font-size:13.5px; margin-bottom:6px; cursor:pointer;">
+        <input type="radio" name="unit-rep-mode" ${!pick ? 'checked' : ''} onchange="unitReportSetMode('all')"> ${escapeHtml(t('ulist.reportAll', { n: R.avail.length }))}
+      </label>
+      <label style="display:flex; gap:8px; align-items:center; font-size:13.5px; margin-bottom:8px; cursor:pointer;">
+        <input type="radio" name="unit-rep-mode" ${pick ? 'checked' : ''} onchange="unitReportSetMode('pick')"> ${escapeHtml(t('ulist.reportPick'))}
+      </label>
+      ${pick ? `
+      <div style="margin:0 0 10px 24px;">
+        <div style="display:flex; gap:8px; margin-bottom:6px;">
+          <button type="button" class="btn-secondary-action" style="padding:3px 10px; font-size:11.5px;" onclick="unitReportPickAll(true)">${escapeHtml(t('ulist.reportSelAll'))}</button>
+          <button type="button" class="btn-secondary-action" style="padding:3px 10px; font-size:11.5px;" onclick="unitReportPickAll(false)">${escapeHtml(t('ulist.reportSelNone'))}</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 10px;">
+          ${R.avail.map(c => `<label style="display:flex; gap:6px; align-items:center; font-size:12.5px; font-family:var(--font-mono); cursor:pointer;"><input type="checkbox" ${R.picked.has(c) ? 'checked' : ''} onchange="unitReportToggle('${escapeHtml(c)}', this.checked)"> ${escapeHtml(c)}</label>`).join('')}
+        </div>
+      </div>` : ''}
+      <div style="font-size:12.5px; color:var(--text-muted); margin:8px 0 16px;">${escapeHtml(ok ? t('ulist.reportCount', { n }) : t('ulist.reportNoUnits'))}</div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+        <button type="button" class="btn-secondary-action" style="${btn}" onclick="unitReportClose()">${escapeHtml(t('ulist.reportClose'))}</button>
+        <button type="button" class="btn-secondary-action" style="${btn}" ${ok ? '' : 'disabled'} onclick="unitReportXlsx()">📗 ${escapeHtml(t('ulist.reportExcel'))}</button>
+        <button type="button" class="btn-primary-action" style="${btn}" ${ok ? '' : 'disabled'} onclick="unitReportPdf()">🖨️ ${escapeHtml(t('ulist.reportPdf'))}</button>
+      </div>
+    </div>`;
+}
+
+function unitReportXlsx() {
+  window.open(`/api/unit-report/xlsx?${unitReportQuery()}`, '_blank');
+}
+
+async function unitReportPdf() {
+  let rep;
+  try {
+    rep = await apiCall(`/api/unit-report?${unitReportQuery()}`);
+  } catch (e) { showToast(t('ulist.loadError'), 'warning'); return; }
+  const tt = rep.totals || {};
+  const tag = (txt, bg) => `<span style="display:inline-block; padding:1px 8px; border-radius:9px; background:${bg}; font-weight:700; font-size:11px;">${escapeHtml(txt)}</span>`;
+  const rows = (rep.defects || []).map((r, i) => `
+    <tr>
+      <td style="text-align:center;">${i + 1}</td>
+      <td>${escapeHtml(r.opis)}<div style="font-size:10.5px; color:#444;">${escapeHtml([r.typ, r.element].filter(Boolean).join(' · '))}</div></td>
+      <td style="font-size:11px;">${(r.solutions || []).map(escapeHtml).join('<br>') || '—'}</td>
+      <td style="text-align:center; font-weight:800; font-size:14px;">${r.count}</td>
+      <td style="text-align:center; white-space:nowrap;">${r.open_n ? tag(`${r.repaired_n}/${r.count}`, '#ffe0b2') : tag(`${r.repaired_n}/${r.count} ✓`, '#c6efce')}</td>
+      <td style="font-size:11px;">${escapeHtml(r.units_label)}${r.open_n ? `<div style="color:#b45309; font-weight:700;">do zrobienia: ${escapeHtml(r.open_label)}</div>` : ''}</td>
+      <td style="font-size:10.5px;">${escapeHtml((r.notes || []).join('; '))}</td>
+    </tr>`).join('');
+  const box = document.getElementById('print-unit-list');
+  box.innerHTML = `
+    <div style="font-family:Arial,sans-serif; color:#000; padding:10mm;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+        <div>
+          <img src="${WAS_LOGO_URI}" alt="WAS" style="width:31mm; display:block; margin-bottom:5px;">
+          <div style="font-size:20px; font-weight:900;">Zestawienie usterek</div>
+          <div style="font-size:13px; margin-top:2px;">${escapeHtml([rep.klient, rep.model].filter(Boolean).join(' · '))}</div>
+        </div>
+        <div style="text-align:right; font-size:13px;">
+          <div style="font-weight:800; font-size:15px;">${escapeHtml(rep.ps)}</div>
+          <div>Egzemplarze: <b>${escapeHtml(_unitCompressJs(rep.units))}</b> (${tt.units} szt.)</div>
+          <div>Data: ${new Date().toLocaleDateString()}</div>
+        </div>
+      </div>
+      <div style="font-size:12.5px; margin-bottom:10px;">Usterek: <b>${tt.defects}</b> &nbsp;|&nbsp; pozycji (usterka × egzemplarz): <b>${tt.items}</b> &nbsp;|&nbsp; naprawionych: <b>${tt.repaired}</b> &nbsp;|&nbsp; do zrobienia: <b>${tt.open}</b></div>
+      <table style="width:100%; border-collapse:collapse; font-size:12px;" border="1" cellpadding="5" cellspacing="0">
+        <thead>
+          <tr style="background:#eee;">
+            <th style="width:30px;">Lp</th>
+            <th>Usterka</th>
+            <th style="width:150px;">Rozwiązanie</th>
+            <th style="width:50px;">Szt.</th>
+            <th style="width:70px;">Naprawione</th>
+            <th style="width:120px;">Egzemplarze</th>
+            <th style="width:120px;">Uwagi</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+  unitReportClose();
+  let printed = false;
+  document.body.classList.add('printing-units');
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.print_ui) {
+      const res = await window.pywebview.api.print_ui();
+      printed = !!(res && res.ok);
+    }
+  } catch (e) { printed = false; }
+  if (!printed) window.print();
+  setTimeout(() => document.body.classList.remove('printing-units'), 8000);
+}
+
+function _unitCompressJs(codes) {
+  const nums = (codes || []).map(c => String(c).split('-').pop());
+  if (!nums.every(x => /^\d+$/.test(x))) return nums.join(', ');
+  const out = []; let i = 0;
+  while (i < nums.length) {
+    let j = i;
+    while (j + 1 < nums.length && +nums[j + 1] === +nums[j] + 1) j++;
+    out.push(i === j ? nums[i] : `${nums[i]}–${nums[j]}`);
+    i = j + 1;
+  }
+  return out.join(', ');
 }
 
 /* ── Globalny status Bazy wiedzy: kropka przy wyborze projektu + baner ── */

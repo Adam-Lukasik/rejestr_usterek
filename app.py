@@ -145,7 +145,7 @@ app = Flask(__name__)
 # Limit uploadu dla paczek synchronizacyjnych / backupów (baza + Baza wiedzy)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
-VERSION = "3.0.1"
+VERSION = "3.0.2"
 # Epoka danych Zuken: podbić, gdy wydanie wymaga ponownej generacji
 # zestawień + skanu kontroli schematów (nowe/zmienione detektory,
 # format cache PDF, łatki itd.). Zwykłe poprawki UI/tekstów -> bez zmiany.
@@ -2607,6 +2607,225 @@ def api_unit_list_export(unit_code):
     data = buf.getvalue().encode("utf-8-sig")
     return Response(data, mimetype="text/csv", headers={
         "Content-Disposition": f'attachment; filename="Lista_usterek_{code}.csv"'})
+
+
+def _unit_report_units(conn, ps):
+    """Wszystkie egzemplarze projektu `ps`: wpisy pojedyncze + rozwinięte zakresy serii."""
+    ps = (ps or "").strip().upper()
+    found = set()
+    for r in conn.execute("SELECT unit_code FROM defect_units WHERE scope='unit'").fetchall():
+        c = (r["unit_code"] or "").strip().upper()
+        if c and _unit_ps_prefix(c) == ps:
+            found.add(c)
+    for r in conn.execute(
+            "SELECT unit_code, range_from, range_to FROM defect_units WHERE scope='range'").fetchall():
+        if (r["unit_code"] or "").strip().upper() != ps:
+            continue
+        a, b = (r["range_from"] or "").strip(), (r["range_to"] or "").strip()
+        try:
+            lo, hi = int(a), int(b)
+        except ValueError:
+            continue
+        if 0 <= hi - lo < 2000:
+            found.update(f"{ps}-{n:0{max(len(a), 3)}d}" for n in range(lo, hi + 1))
+    return sorted(found, key=lambda c: (_unit_suffix(c).zfill(8), c))
+
+
+def _unit_compress(codes):
+    """['PS1-041','PS1-042','PS1-044'] -> '041–042, 044' (po numerach egzemplarzy)."""
+    nums = []
+    for c in codes:
+        x = _unit_suffix(c)
+        if not x.isdigit():
+            return ", ".join(_unit_suffix(k) for k in codes)
+        nums.append((int(x), len(x)))
+    out, i = [], 0
+    while i < len(nums):
+        j = i
+        while j + 1 < len(nums) and nums[j + 1][0] == nums[j][0] + 1:
+            j += 1
+        w = nums[i][1]
+        out.append(f"{nums[i][0]:0{w}d}" if i == j else f"{nums[i][0]:0{w}d}–{nums[j][0]:0{w}d}")
+        i = j + 1
+    return ", ".join(out)
+
+
+def _unit_report_build(conn, ps, units):
+    """Zestawienie usterek dla wskazanych egzemplarzy (usterka -> egzemplarze)."""
+    defects = {}
+    klient = model = ""
+    for code in units:
+        for it in _unit_items(conn, code):
+            klient = klient or (it.get("klient") or "")
+            model = model or (it.get("model") or "")
+            d = defects.setdefault(it["record_id"], {
+                "record_id": it["record_id"], "opis": it.get("opisProblem") or "",
+                "typ": it.get("typ") or "", "element": it.get("element") or "",
+                "units": {}, "solutions": []})
+            lab = it.get("solution_label") or ""
+            if lab and lab not in d["solutions"]:
+                d["solutions"].append(lab)
+            e = d["units"].setdefault(code, {"date": "", "by": "", "note": ""})
+            if (it.get("repaired_at") or "").strip():
+                e["date"], e["by"] = it["repaired_at"].strip(), (it.get("repaired_by") or "").strip()
+            if it.get("unit_note"):
+                e["note"] = "; ".join(x for x in (e["note"], it["unit_note"]) if x)
+    rows = []
+    for d in defects.values():
+        us = sorted(d["units"], key=lambda c: (_unit_suffix(c).zfill(8), c))
+        rep = [c for c in us if d["units"][c]["date"]]
+        opn = [c for c in us if not d["units"][c]["date"]]
+        notes = [f"{_unit_suffix(c)}: {d['units'][c]['note']}" for c in us if d["units"][c]["note"]]
+        rows.append({
+            "record_id": d["record_id"], "opis": d["opis"], "typ": d["typ"],
+            "element": d["element"], "solutions": d["solutions"],
+            "count": len(us), "repaired_n": len(rep), "open_n": len(opn),
+            "units": us, "units_label": _unit_compress(us),
+            "open_label": _unit_compress(opn),
+            "dates": sorted({d["units"][c]["date"] for c in rep}),
+            "by": sorted({d["units"][c]["by"] for c in rep if d["units"][c]["by"]}),
+            "notes": notes, "cells": d["units"]})
+    rows.sort(key=lambda r: (-r["count"], r["opis"].lower()))
+    total = sum(r["count"] for r in rows)
+    done = sum(r["repaired_n"] for r in rows)
+    return {"ps": ps, "klient": klient, "model": model, "units": units,
+            "defects": rows,
+            "totals": {"units": len(units), "defects": len(rows),
+                       "items": total, "repaired": done, "open": total - done}}
+
+
+def _unit_report_args():
+    ps = (request.args.get("ps") or "").strip().upper()
+    conn = get_db_connection()
+    try:
+        avail = _unit_report_units(conn, ps) if ps else []
+        want = {_unit_code_ok(x) for x in (request.args.get("units") or "").split(",") if x.strip()}
+        units = [c for c in avail if c in want] if want else avail
+        return ps, avail, units, _unit_report_build(conn, ps, units)
+    finally:
+        conn.close()
+
+
+@app.route("/api/unit-report", methods=["GET"])
+def api_unit_report():
+    """Zestawienie usterek serii/wybranych egzemplarzy: ?ps=PS012056[&units=PS012056-041,...]"""
+    ps, avail, units, rep = _unit_report_args()
+    if not ps:
+        return jsonify({"error": smsg("fieldRequired", v="ps")}), 400
+    rep["available_units"] = avail
+    return jsonify(rep)
+
+
+def _xlsx_col(n):
+    s = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _xlsx_build(sheets):
+    """Minimalny zapis XLSX (stdlib). sheets=[{name, widths, rows:[[val|(val, styl)]], freeze:(wiersze, kolumny)}]
+    styl: 0 zwykły, 1 nagłówek, 2 zielony, 3 pomarańczowy, 4 pogrubiony."""
+    import zipfile
+    from xml.sax.saxutils import escape
+    bio = io.BytesIO()
+    z = zipfile.ZipFile(bio, "w", zipfile.ZIP_DEFLATED)
+    n_sh = len(sheets)
+    z.writestr("[Content_Types].xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        + "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1, n_sh + 1))
+        + '</Types>')
+    z.writestr("_rels/.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    z.writestr("xl/workbook.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+        + "".join(f'<sheet name="{escape(sh["name"])}" sheetId="{i}" r:id="rId{i}"/>' for i, sh in enumerate(sheets, 1))
+        + '</sheets></workbook>')
+    z.writestr("xl/_rels/workbook.xml.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + "".join(f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1, n_sh + 1))
+        + f'<Relationship Id="rId{n_sh + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+    border = '<border><left style="thin"><color rgb="FFBBBBBB"/></left><right style="thin"><color rgb="FFBBBBBB"/></right><top style="thin"><color rgb="FFBBBBBB"/></top><bottom style="thin"><color rgb="FFBBBBBB"/></bottom><diagonal/></border>'
+    fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>']
+    for rgb in ("FFD9D9D9", "FFC6EFCE", "FFFFE0B2"):
+        fills.append(f'<fill><patternFill patternType="solid"><fgColor rgb="{rgb}"/><bgColor indexed="64"/></patternFill></fill>')
+    xfs = [(0, 0, 1), (1, 2, 1), (0, 3, 1), (0, 4, 1), (1, 0, 0)]
+    z.writestr("xl/styles.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font></fonts>'
+        f'<fills count="{len(fills)}">{"".join(fills)}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>{border}</borders>'
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        f'<cellXfs count="{len(xfs)}">'
+        + "".join(f'<xf numFmtId="0" fontId="{f}" fillId="{fl}" borderId="{b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' for f, fl, b in xfs)
+        + '</cellXfs></styleSheet>')
+    for i, sh in enumerate(sheets, 1):
+        x = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
+        fr, fc = sh.get("freeze", (0, 0))
+        if fr or fc:
+            pane = (f'xSplit="{fc}" ' if fc else "") + (f'ySplit="{fr}" ' if fr else "")
+            ap = "bottomRight" if fr and fc else ("bottomLeft" if fr else "topRight")
+            x.append(f'<sheetViews><sheetView workbookViewId="0"><pane {pane}topLeftCell="{_xlsx_col(fc + 1)}{fr + 1}" activePane="{ap}" state="frozen"/></sheetView></sheetViews>')
+        x.append("<cols>" + "".join(f'<col min="{n}" max="{n}" width="{w}" customWidth="1"/>' for n, w in enumerate(sh["widths"], 1)) + "</cols><sheetData>")
+        for ri, row in enumerate(sh["rows"], 1):
+            x.append(f'<row r="{ri}">')
+            for ci, cell in enumerate(row, 1):
+                v, st = cell if isinstance(cell, tuple) else (cell, 0)
+                ref = f"{_xlsx_col(ci)}{ri}"
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    x.append(f'<c r="{ref}" s="{st}"><v>{v}</v></c>')
+                else:
+                    x.append(f'<c r="{ref}" s="{st}" t="inlineStr"><is><t xml:space="preserve">{escape(str(v or ""))}</t></is></c>')
+            x.append("</row>")
+        x.append("</sheetData></worksheet>")
+        z.writestr(f"xl/worksheets/sheet{i}.xml", "".join(x))
+    z.close()
+    return bio.getvalue()
+
+
+@app.route("/api/unit-report/xlsx", methods=["GET"])
+def api_unit_report_xlsx():
+    """Excel zestawienia: arkusz 'Lista usterek' + arkusz 'Macierz' (usterka x egzemplarz)."""
+    ps, avail, units, rep = _unit_report_args()
+    if not ps:
+        return jsonify({"error": smsg("fieldRequired", v="ps")}), 400
+    tt = rep["totals"]
+    head = ["Lp", "Usterka", "Typ", "Element", "Rozwiązanie", "Liczba szt.", "Naprawione",
+            "Do zrobienia", "Egzemplarze", "Nienaprawione egz.", "Daty naprawy", "Naprawił", "Uwagi"]
+    lst = [
+        [("Zestawienie usterek", 4), f"{rep['klient']} {rep['model']}".strip(), ps],
+        [("Egzemplarze", 4), _unit_compress(units) or "-", f"{tt['units']} szt."],
+        [("Podsumowanie", 4), f"Usterek: {tt['defects']}",
+         f"Pozycji: {tt['items']}, naprawionych: {tt['repaired']}, otwartych: {tt['open']}"],
+        [("Wygenerowano", 4), _dt.now().strftime("%Y-%m-%d %H:%M")],
+        [""],
+        [(h, 1) for h in head]]
+    for i, r in enumerate(rep["defects"], 1):
+        st = 2 if r["open_n"] == 0 else 3
+        lst.append([i, r["opis"], r["typ"], r["element"], "\n".join(r["solutions"]), r["count"],
+                    (r["repaired_n"], st), (r["open_n"], st), r["units_label"], r["open_label"],
+                    ", ".join(r["dates"]), ", ".join(r["by"]), "\n".join(r["notes"])])
+    mat = [[("Usterka", 1), ("Element", 1)] + [(_unit_suffix(c), 1) for c in units] + [("Razem", 1)]]
+    for r in rep["defects"]:
+        row = [r["opis"], r["element"]]
+        for c in units:
+            e = r["cells"].get(c)
+            row.append(("", 0) if not e else (("✔ " + e["date"], 2) if e["date"] else ("do zrobienia", 3)))
+        row.append((f"{r['repaired_n']}/{r['count']}", 4))
+        mat.append(row)
+    sheets = [
+        {"name": "Lista usterek", "rows": lst, "freeze": (6, 0),
+         "widths": [5, 48, 18, 22, 34, 10, 11, 11, 22, 18, 18, 22, 34]},
+        {"name": "Macierz", "rows": mat, "freeze": (1, 2),
+         "widths": [48, 22] + [14] * len(units) + [9]}]
+    return Response(_xlsx_build(sheets),
+                    mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="Zestawienie_usterek_{ps}.xlsx"'})
 
 
 @app.route("/api/import", methods=["POST"])
