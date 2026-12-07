@@ -386,7 +386,7 @@ def main():
                                 logging.error("print_ui: CoreWebView2=None")
                                 return
                             core.ShowPrintUI(
-                                CoreWebView2PrintDialogKind.Browser)
+                                CoreWebView2PrintDialogKind.System)
                         except Exception as ex:
                             logging.error(f"ShowPrintUI: {ex}")
                     form.BeginInvoke(_Action(_show))
