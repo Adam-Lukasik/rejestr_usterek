@@ -1228,7 +1228,8 @@ async function tkRenderAdminDepts() {
         </td>
       </tr>`).join('')}</tbody>
     </table>
-  </div>`;
+  </div>` + tkTeamsSettingsHtml();
+  tkLoadPublicUrl();
 }
 
 async function tkDeptForm(deptId) {
@@ -1325,7 +1326,7 @@ async function tkRenderAdminUsers() {
         </td>
         <td style="padding:6px 8px;"><input type="checkbox" ${u.is_manager ? 'checked' : ''} onchange="tkUserPatch('${u.id}', {is_manager: this.checked})"></td>
         <td style="padding:6px 8px;"><input type="checkbox" ${u.is_ticket_admin ? 'checked' : ''} onchange="tkUserPatch('${u.id}', {is_ticket_admin: this.checked})"></td>
-        <td style="padding:6px 8px;"><button class="btn-secondary-action" style="font-size:11.5px; padding:3px 8px;" onclick="tkUserWebhook('${u.id}', ${u.has_webhook ? 'true' : 'false'})">${u.has_webhook ? '✔' : '—'}</button></td>
+        <td style="padding:6px 8px; white-space:nowrap;"><button class="btn-secondary-action" style="font-size:11.5px; padding:3px 8px;" onclick="tkUserWebhook('${u.id}', ${u.has_webhook ? 'true' : 'false'})">${u.has_webhook ? '✔' : '—'}</button>${u.has_webhook ? ` <button class="btn-secondary-action" style="font-size:11.5px; padding:3px 8px;" title="${tkEsc(t('tickets.teams.testTitle'))}" onclick="tkTestWebhook({user_id: '${u.id}'})">⚡</button>` : ''}</td>
       </tr>`).join('')}</tbody>
     </table>
   </div>`;
@@ -1377,6 +1378,48 @@ async function tkSubmitOperator(e) {
     errBox.style.display = 'block';
   }
 }
+/* ── Powiadomienia Teams — konfiguracja w panelu admina ──────────────────── */
+async function tkTestWebhook(fields) {
+  try {
+    const d = await apiCall('/api/tickets/webhook-test', 'POST', fields);
+    showToast(d.ok ? t('tickets.teams.testOk') : t('tickets.teams.testFail', { v: d.info }), d.ok ? 'success' : 'error');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+function tkTeamsSettingsHtml() {
+  return `
+  <div style="max-width:900px; margin-top:22px; background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-lg); padding:12px 16px;">
+    <div style="font-size:13px; font-weight:700; margin-bottom:6px;">${tkEsc(t('tickets.teams.title'))}</div>
+    <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px; line-height:1.5;">${tkEsc(t('tickets.teams.hint'))}</div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <label style="font-size:12px; font-weight:600;">${tkEsc(t('tickets.teams.publicUrl'))}</label>
+      <input type="url" id="tk-public-url" placeholder="https://serwer.firma.pl:5050" style="flex:1; min-width:240px; padding:6px 10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--bg-main); color:var(--text-main); font-size:12.5px;">
+      <button class="btn-secondary-action" style="font-size:12px; padding:5px 12px;" onclick="tkSavePublicUrl()">${tkEsc(t('ui.common.save'))}</button>
+    </div>
+  </div>`;
+}
+
+async function tkLoadPublicUrl() {
+  try {
+    const d = await apiCall('/api/tickets/public-url');
+    const el = document.getElementById('tk-public-url');
+    if (el) el.value = d.url || '';
+  } catch (e) {}
+}
+
+async function tkSavePublicUrl() {
+  const el = document.getElementById('tk-public-url');
+  if (!el) return;
+  try {
+    await apiCall('/api/tickets/public-url', 'PUT', { url: el.value.trim() });
+    showToast(t('tickets.teams.urlSaved'), 'success');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
 /* ── Integracja z rejestrem usterek ──────────────────────────────────────── */
 function tkCreateFromDefect(recordId) {
   if (!ticketsAvailable() || !TK.inited) {

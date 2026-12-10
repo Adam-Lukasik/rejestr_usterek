@@ -15,6 +15,9 @@ import json
 import os
 import shutil
 import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import sys
 import tempfile
 import time
@@ -332,6 +335,97 @@ def main():
         check("numeracja ZAD per typ", d.get("ticket", {}).get("number", "").startswith("ZAD-%s-0001" % year), d.get("ticket", {}).get("number"))
         st, d = req("GET", "/api/users/list", tokens["worker_op"])
         check("operator: users/list dostępna (wybór wykonawców)", st == 200, d)
+
+        # ── powiadomienia Teams (mock webhook) ────────────────────────
+        received = []
+
+        class Hook(BaseHTTPRequestHandler):
+            def do_POST(self):
+                ln = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(ln)
+                try:
+                    received.append(json.loads(body.decode("utf-8")))
+                except Exception:
+                    received.append({"raw": body[:100].decode("utf-8", "replace")})
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):
+                pass
+
+        mock = HTTPServer(("127.0.0.1", 0), Hook)
+        mock_port = mock.server_address[1]
+        mock_thread = threading.Thread(target=mock.serve_forever, daemon=True)
+        mock_thread.start()
+        hook_url = "http://127.0.0.1:%d/hook" % mock_port
+
+        def wait_payload(pred, timeout=8.0):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                for p in received:
+                    if pred(p):
+                        return p
+                time.sleep(0.15)
+            return None
+
+        # webhook adminowi rejestru (jest jednocześnie wykonawcą testowego ticketa)
+        st, d = req("GET", "/api/users", admin)
+        admin_uid = [u for u in d if u["username"] == "admin"][0]["id"]
+        st, d = req("PATCH", "/api/tickets/users/%s" % admin_uid, tokens["tadmin"],
+                    {"teams_webhook": hook_url})
+        check("ustawienie webhooka użytkownika", st == 200, d)
+
+        # przydzielenie istniejącego ticketa adminowi → payload ticket_assigned
+        st, d = req("GET", "/api/tickets?department=jakosc", tokens["tadmin"])
+        t_ass = d["tickets"][0]["id"]
+        st, d = req("PATCH", "/api/tickets/%s/assign" % t_ass, tokens["tadmin"],
+                    {"assignee_id": admin_uid, "priority": "high"})
+        check("przydział z webhookiem", st == 200, d)
+        p = wait_payload(lambda x: x.get("type") == "ticket_assigned")
+        check("webhook: payload ticket_assigned", bool(p), received)
+        if p:
+            check("payload ma number i płaski format", bool(p.get("number")) and "text" in p, p)
+
+        # webhook działu + notify_new → ticket_new_in_dept przy tworzeniu
+        st, d = req("PUT", "/api/departments/%s" % dept_jakosc_id, tokens["tadmin"],
+                    {"webhook_url": hook_url, "notify_new": True})
+        check("ustawienie webhooka działu", st == 200, d)
+        st, d = req("POST", "/api/tickets", tokens["tadmin"],
+                    {"title": "Ticket z powiadomieniem działu", "type": "zadanie", "department": "jakosc"})
+        check("utworzenie ticketa (dept webhook)", st == 201, d)
+        p = wait_payload(lambda x: x.get("type") == "ticket_new_in_dept")
+        check("webhook: payload ticket_new_in_dept", bool(p), received)
+
+        # digest zaległości — ręczne wyzwolenie (ticket wymaga terminu w przeszłości)
+        st, d = req("PATCH", "/api/tickets/%s/assign" % t_ass, tokens["tadmin"],
+                    {"due_date": "2020-01-01"})
+        check("ustawienie przeterminowanego terminu", st == 200, d)
+        st, d = req("POST", "/api/tickets/digest-now", tokens["tadmin"], {})
+        check("digest-now endpoint", st == 200, d)
+        p = wait_payload(lambda x: x.get("type") == "tickets_overdue_digest")
+        check("webhook: payload overdue digest", bool(p), received)
+        if p:
+            check("digest ma listę tickets", isinstance(p.get("tickets"), list) and len(p["tickets"]) >= 1, p)
+
+        # test webhooka przez endpoint (user_id)
+        st, d = req("POST", "/api/tickets/webhook-test", tokens["tadmin"], {"user_id": admin_uid})
+        check("webhook-test endpoint", st == 200 and d.get("ok"), d)
+        p = wait_payload(lambda x: x.get("type") == "webhook_test")
+        check("webhook: payload testowy", bool(p), received)
+
+        # worker_op nie ma uprawnień do testu webhooka
+        st, d = req("POST", "/api/tickets/webhook-test", tokens["worker_op"], {"user_id": admin_uid})
+        check("webhook-test bez uprawnień -> 403", st == 403, d)
+
+        # public-url: zapis i odczyt
+        st, d = req("PUT", "/api/tickets/public-url", tokens["tadmin"], {"url": "http://serwer.test:5050"})
+        check("public-url zapis", st == 200, d)
+        st, d = req("GET", "/api/tickets/public-url", tokens["worker1"])
+        check("public-url odczyt", st == 200 and d.get("url") == "http://serwer.test:5050", d)
+
+        mock.shutdown()
+        mock.server_close()
 
         # niezalogowany
         st, d = req("GET", "/api/tickets")

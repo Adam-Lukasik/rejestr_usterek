@@ -30,6 +30,7 @@ import zuken_service
 import backup_service
 import schema_audit
 import tickets_service
+import notify_service
 
 
 SUPPORTED_LANGS = ("pl", "en", "de")
@@ -218,6 +219,8 @@ db_layer.configure(CFG)
 backup_service.configure(DB_PATH, CFG, DATA_DIR)
 zuken_service.configure(DB_PATH, DATA_DIR)
 tickets_service.configure(DB_PATH)
+notify_service.configure(DB_PATH)
+notify_service.start_digest_scheduler()
 
 def get_db_connection():
     return db_layer.connect(DB_PATH, wal=True)
@@ -3874,6 +3877,7 @@ def api_tickets_create():
             record_id=(data.get("record_id") or "").strip())
     except ValueError as e:
         return jsonify({"error": smsg(str(e))}), 400
+    notify_service.notify_new_in_dept(tk["id"], actor_name=user.get("full_name") or user.get("username") or "")
     return jsonify({"status": "success", "ticket": tk}), 201
 
 @app.route("/api/tickets/<ticket_id>", methods=["GET"])
@@ -3971,6 +3975,8 @@ def api_tickets_assign(ticket_id):
     if err:
         code = 404 if err == "notFound" else 403 if err == "ticketForbidden" else 400
         return jsonify({"error": smsg(err)}), code
+    if "assignee_id" in data and data["assignee_id"]:
+        notify_service.notify_assignment(ticket_id, actor_name=user.get("full_name") or user.get("username") or "")
     return jsonify({"status": "success", "ticket": tk})
 
 @app.route("/api/tickets/<ticket_id>/watch", methods=["POST"])
@@ -4254,6 +4260,73 @@ def api_departments_delete(dept_id):
     return jsonify({"status": "ok"})
 
 # ── Administracja zgłoszeń: pola zgłoszeniowe użytkowników + konta operatorów ─
+
+@app.route("/api/tickets/webhook-test", methods=["POST"])
+def api_tickets_webhook_test():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not user.get("is_ticket_admin"):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    url = (data.get("url") or "").strip()
+    if not url and data.get("user_id"):
+        conn = get_db_connection()
+        row = conn.execute("SELECT teams_webhook FROM users WHERE id = ?", (data["user_id"],)).fetchone()
+        conn.close()
+        url = (row[0] if row else "") or ""
+    if not url and data.get("dept_key"):
+        conn = get_db_connection()
+        row = conn.execute("SELECT webhook_url FROM departments WHERE key = ?", (data["dept_key"],)).fetchone()
+        conn.close()
+        url = (row[0] if row else "") or ""
+    if not url:
+        return jsonify({"error": smsg("fieldRequired", v="url")}), 400
+    ok, info = notify_service.send_test(url, user.get("full_name") or user.get("username") or "")
+    return jsonify({"ok": ok, "info": info})
+
+
+@app.route("/api/tickets/public-url", methods=["GET", "PUT"])
+def api_tickets_public_url():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if request.method == "GET":
+        conn = get_db_connection()
+        row = conn.execute(
+            "SELECT value FROM app_state WHERE key = 'tickets_public_url'").fetchone()
+        conn.close()
+        return jsonify({"url": row[0] if row else ""})
+    if not user.get("is_ticket_admin"):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    url = (data.get("url") or "").strip().rstrip("/")
+    conn = get_db_connection()
+    cur = conn.execute("UPDATE app_state SET value = ? WHERE key = 'tickets_public_url'", (url,))
+    if cur.rowcount == 0:
+        conn.execute("INSERT INTO app_state (key, value) VALUES ('tickets_public_url', ?)", (url,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "success", "url": url})
+
+
+@app.route("/api/tickets/digest-now", methods=["POST"])
+def api_tickets_digest_now():
+    """Ręczne wyzwolenie digestu zaległości (ticket admin, testy)."""
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not user.get("is_ticket_admin"):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    sent = notify_service.overdue_digest(force=True)
+    return jsonify({"status": "success", "sent": sent})
+
 
 @app.route("/api/tickets/users", methods=["GET"])
 def api_tickets_users_list():

@@ -4,6 +4,15 @@
 const TRANSLATIONS = {
   pl: {
     tickets: {
+      teams: {
+        title: "Powiadomienia Microsoft Teams",
+        hint: "Webhooki konfiguruje się per osoba (zakładka Użytkownicy) i per dział (edycja działu). W Teams utwórz flow Power Automate „When a Teams webhook request is received\" i wklej jego URL. Powiadomienia: przydzielenie zgłoszenia, nowe w dziale (opcjonalnie), dzienny digest zaległości.",
+        publicUrl: "Publiczny URL serwera (do linków w kartach):",
+        urlSaved: "Zapisano publiczny URL.",
+        testOk: "Test wysłany — sprawdź Teams.",
+        testFail: "Test nie powiódł się: {v}",
+        testTitle: "Wyślij testowy webhook",
+      },
       defect: {
         create: "Utwórz zgłoszenie", createTitle: "Utwórz zgłoszenie w Systemie Zgłoszeń z tej usterki", linked: "Powiązane zgłoszenia", unavailable: "System Zgłoszeń niedostępny (tryb standalone)",
       },
@@ -1806,6 +1815,15 @@ const TRANSLATIONS = {
 
   en: {
     tickets: {
+      teams: {
+        title: "Microsoft Teams notifications",
+        hint: "Webhooks are configured per person (Users tab) and per department (department edit). In Teams create a Power Automate flow \"When a Teams webhook request is received\" and paste its URL. Notifications: ticket assignment, new in department (optional), daily overdue digest.",
+        publicUrl: "Server public URL (for card links):",
+        urlSaved: "Public URL saved.",
+        testOk: "Test sent — check Teams.",
+        testFail: "Test failed: {v}",
+        testTitle: "Send test webhook",
+      },
       defect: {
         create: "Create ticket", createTitle: "Create a Ticket System ticket from this defect", linked: "Linked tickets", unavailable: "Ticket System unavailable (standalone mode)",
       },
@@ -3607,6 +3625,15 @@ const TRANSLATIONS = {
 
   de: {
     tickets: {
+      teams: {
+        title: "Microsoft-Teams-Benachrichtigungen",
+        hint: "Webhooks werden pro Person (Benutzer-Tab) und pro Abteilung (Abteilung bearbeiten) konfiguriert. In Teams einen Power-Automate-Flow „When a Teams webhook request is received\" erstellen und dessen URL einfügen. Benachrichtigungen: Ticket-Zuweisung, neu in Abteilung (optional), täglicher Überfälligkeits-Digest.",
+        publicUrl: "Öffentliche Server-URL (für Kartenlinks):",
+        urlSaved: "Öffentliche URL gespeichert.",
+        testOk: "Test gesendet — Teams prüfen.",
+        testFail: "Test fehlgeschlagen: {v}",
+        testTitle: "Test-Webhook senden",
+      },
       defect: {
         create: "Ticket erstellen", createTitle: "Ticket im Ticketsystem aus diesem Mangel erstellen", linked: "Verknüpfte Tickets", unavailable: "Ticketsystem nicht verfügbar (Standalone-Modus)",
       },
