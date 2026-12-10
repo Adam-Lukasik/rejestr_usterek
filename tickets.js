@@ -621,6 +621,192 @@ async function tkKanbanMove(id, target, row) {
   }
 }
 
+/* ── Widok KALENDARZ ─────────────────────────────────────────────────────── */
+function tkCalMondayFirst(jsDay) { return (jsDay + 6) % 7; } // nd=0 → 6
+
+function tkCalMonthName(m) {
+  const arr = t('tickets.cal.months');
+  return Array.isArray(arr) ? arr[m] : String(m + 1);
+}
+function tkCalDayName(d, short) {
+  const arr = short ? t('tickets.cal.daysShort') : t('tickets.cal.days');
+  return Array.isArray(arr) ? arr[d] : ['Pn','Wt','Śr','Cz','Pt','So','Nd'][d];
+}
+
+function tkCalRange() {
+  // zakres dat (YYYY-MM-DD) widoczny na siatce miesiąca/tygodnia
+  const { y, m } = TK.calCursor;
+  if (TK.calMode === 'week') {
+    // tydzień zawierający 1. dzień miesiąca przesunięty o calWeekOffset — prościej: TK.calWeekStart (Date)
+    const ws = TK.calWeekStart ? new Date(TK.calWeekStart) : (() => { const d = new Date(); d.setDate(d.getDate() - tkCalMondayFirst(d.getDay())); return d; })();
+    const from = new Date(ws);
+    const to = new Date(ws); to.setDate(to.getDate() + 6);
+    return { from: tkIsoDate(from), to: tkIsoDate(to) };
+  }
+  const first = new Date(y, m, 1);
+  const startOffset = tkCalMondayFirst(first.getDay());
+  const from = new Date(y, m, 1 - startOffset);
+  const lastDay = new Date(y, m + 1, 0).getDate();
+  const totalCells = Math.ceil((startOffset + lastDay) / 7) * 7;
+  const to = new Date(y, m, 1 - startOffset + totalCells - 1);
+  return { from: tkIsoDate(from), to: tkIsoDate(to) };
+}
+
+function tkIsoDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+async function tkRenderCalendar() {
+  const host = document.getElementById('view-tickets-calendar');
+  if (!host || !TK.inited) return;
+  host.innerHTML = `
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px 20px; background:var(--bg-card); border-bottom:1px solid var(--border); flex-shrink:0;">
+    <button class="btn-secondary-action" id="tkc-prev" style="padding:5px 11px; font-size:13px;">←</button>
+    <button class="btn-secondary-action" id="tkc-today" style="padding:5px 11px; font-size:12.5px;">${tkEsc(t('tickets.cal.today'))}</button>
+    <button class="btn-secondary-action" id="tkc-next" style="padding:5px 11px; font-size:13px;">→</button>
+    <span id="tkc-label" style="font-size:15px; font-weight:700; margin:0 8px;"></span>
+    <span style="margin-left:auto; display:flex; gap:6px; align-items:center;">
+      <select id="tkc-scope" style="padding:5px 8px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--bg-main); color:var(--text-main); font-size:12.5px;">
+        <option value="mine">${tkEsc(t('tickets.cal.scopeMine'))}</option>
+        <option value="all">${tkEsc(t('tickets.cal.scopeAll'))}</option>
+      </select>
+      <select id="tkc-mode" style="padding:5px 8px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--bg-main); color:var(--text-main); font-size:12.5px;">
+        <option value="month">${tkEsc(t('tickets.cal.modeMonth'))}</option>
+        <option value="week">${tkEsc(t('tickets.cal.modeWeek'))}</option>
+      </select>
+    </span>
+  </div>
+  <div id="tkc-grid" style="flex:1; overflow-y:auto; padding:10px 20px 16px;"></div>`;
+  document.getElementById('tkc-scope').value = TK.calScope;
+  document.getElementById('tkc-mode').value = TK.calMode;
+  document.getElementById('tkc-prev').onclick = () => tkCalNav(-1);
+  document.getElementById('tkc-next').onclick = () => tkCalNav(1);
+  document.getElementById('tkc-today').onclick = () => {
+    const d = new Date();
+    TK.calCursor = { y: d.getFullYear(), m: d.getMonth() };
+    d.setDate(d.getDate() - tkCalMondayFirst(d.getDay()));
+    TK.calWeekStart = d;
+    tkRenderCalendarRows();
+  };
+  document.getElementById('tkc-scope').onchange = e => { TK.calScope = e.target.value; tkRenderCalendarRows(); };
+  document.getElementById('tkc-mode').onchange = e => { TK.calMode = e.target.value; tkRenderCalendarRows(); };
+  if (!TK.calWeekStart) {
+    const d = new Date();
+    d.setDate(d.getDate() - tkCalMondayFirst(d.getDay()));
+    TK.calWeekStart = d;
+  }
+  await tkRenderCalendarRows();
+}
+
+function tkCalNav(dir) {
+  if (TK.calMode === 'week') {
+    const ws = new Date(TK.calWeekStart);
+    ws.setDate(ws.getDate() + dir * 7);
+    TK.calWeekStart = ws;
+  } else {
+    let { y, m } = TK.calCursor;
+    m += dir;
+    if (m < 0) { m = 11; y--; }
+    if (m > 11) { m = 0; y++; }
+    TK.calCursor = { y, m };
+  }
+  tkRenderCalendarRows();
+}
+
+async function tkRenderCalendarRows() {
+  const grid = document.getElementById('tkc-grid');
+  if (!grid) return;
+  const range = tkCalRange();
+  const label = document.getElementById('tkc-label');
+  if (TK.calMode === 'week') {
+    const ws = new Date(TK.calWeekStart);
+    const we = new Date(ws); we.setDate(we.getDate() + 6);
+    label.textContent = tkFmtDate(tkIsoDate(ws)) + ' – ' + tkFmtDate(tkIsoDate(we));
+  } else {
+    label.textContent = tkCalMonthName(TK.calCursor.m) + ' ' + TK.calCursor.y;
+  }
+  // pobierz tickety z terminami w zakresie (plus przeterminowane bezterminowo? nie — tylko zakres)
+  const p = new URLSearchParams({ due_from: range.from, due_to: range.to });
+  if (TK.calScope === 'mine') {
+    p.set('mine', 'assignee');
+  }
+  let rows = [];
+  try {
+    const d = await apiCall('/api/tickets?' + p.toString());
+    rows = d.tickets || [];
+    if (TK.calScope === 'mine') {
+      // mine=assignee + obserwowane — dociągnij też obserwowane i zdeduplikuj
+      const p2 = new URLSearchParams({ due_from: range.from, due_to: range.to, mine: 'watcher' });
+      const d2 = await apiCall('/api/tickets?' + p2.toString()).catch(() => ({ tickets: [] }));
+      const ids = new Set(rows.map(r => r.id));
+      (d2.tickets || []).forEach(r => { if (!ids.has(r.id)) rows.push(r); });
+    }
+  } catch (e) {
+    grid.innerHTML = `<div style="padding:30px; color:var(--red);">${tkEsc(e.message)}</div>`;
+    return;
+  }
+  const byDate = {};
+  rows.forEach(r => {
+    if (!r.due_date) return;
+    const d = r.due_date.slice(0, 10);
+    (byDate[d] = byDate[d] || []).push(r);
+  });
+
+  // budowa siatki
+  const todayIso = tkIsoDate(new Date());
+  let cells = [];
+  if (TK.calMode === 'week') {
+    const ws = new Date(TK.calWeekStart);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(ws); d.setDate(d.getDate() + i);
+      cells.push(d);
+    }
+  } else {
+    const { y, m } = TK.calCursor;
+    const first = new Date(y, m, 1);
+    const startOffset = tkCalMondayFirst(first.getDay());
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const totalCells = Math.ceil((startOffset + lastDay) / 7) * 7;
+    for (let i = 0; i < totalCells; i++) {
+      cells.push(new Date(y, m, 1 - startOffset + i));
+    }
+  }
+  const curMonth = TK.calCursor.m;
+
+  const head = [0,1,2,3,4,5,6].map(d =>
+    `<div style="padding:6px 8px; font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px;">${tkEsc(tkCalDayName(d, true))}</div>`
+  ).join('');
+
+  const cellH = TK.calMode === 'week' ? 'min-height:300px;' : 'min-height:118px;';
+  grid.innerHTML = `
+    <div style="display:grid; grid-template-columns:repeat(7,1fr); gap:6px;">
+      ${head}
+      ${cells.map(d => {
+        const iso = tkIsoDate(d);
+        const inMonth = TK.calMode === 'week' || d.getMonth() === curMonth;
+        const dayRows = (byDate[iso] || []);
+        const isToday = iso === todayIso;
+        return `<div style="${cellH} background:${inMonth ? 'var(--bg-card)' : 'transparent'}; border:1px solid ${isToday ? 'var(--accent)' : 'var(--border)'}; border-radius:8px; padding:5px 6px; overflow:hidden; ${inMonth ? '' : 'opacity:0.45;'}">
+          <div style="font-size:11.5px; font-weight:${isToday ? '800' : '600'}; color:${isToday ? 'var(--accent)' : 'var(--text-muted)'}; margin-bottom:4px; display:flex; justify-content:space-between;">
+            <span>${d.getDate()}</span>
+            ${dayRows.length ? `<span style="font-size:10px; color:var(--text-muted);">${dayRows.length}</span>` : ''}
+          </div>
+          <div style="display:flex; flex-direction:column; gap:3px;">
+            ${dayRows.slice(0, TK.calMode === 'week' ? 30 : 4).map(r => {
+              const od = tkOverdue(r);
+              return `<div onclick="tkOpenTicket('${r.id}')" title="${tkEsc(r.number)} — ${tkEsc(r.title)}"
+                style="font-size:10.5px; line-height:1.3; padding:2px 6px; border-radius:5px; cursor:pointer; color:#fff; background:${r.status === 'closed' ? '#64748b' : tkDeptColor(r.department)}; ${r.status === 'closed' ? 'opacity:0.7; text-decoration:line-through;' : ''} ${od ? 'box-shadow:inset 0 0 0 2px rgba(239,68,68,0.9);' : ''} white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                ${tkEsc(r.number)} ${tkEsc(r.title)}</div>`;
+            }).join('')}
+            ${dayRows.length > 4 && TK.calMode === 'month' ? `<div style="font-size:10px; color:var(--text-muted); padding-left:4px;">+${dayRows.length - 4}…</div>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    ${TK.calMode === 'month' ? `<div style="margin-top:8px; font-size:11px; color:var(--text-muted);">${tkEsc(t('tickets.cal.hint'))}</div>` : ''}
+  `;
+}
+
 /* ── Detal ticketu ───────────────────────────────────────────────────────── */
 async function tkOpenTicket(id) {
   let d;

@@ -4,6 +4,13 @@
 const TRANSLATIONS = {
   pl: {
     tickets: {
+      cal: {
+        months: ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"],
+        days: ["poniedziałek","wtorek","środa","czwartek","piątek","sobota","niedziela"],
+        daysShort: ["Pn","Wt","Śr","Cz","Pt","So","Nd"],
+        today: "Dziś", scopeMine: "Moje", scopeAll: "Wszystkie",
+        modeMonth: "Miesiąc", modeWeek: "Tydzień", hint: "Kliknij zgłoszenie, aby otworzyć szczegóły. Czerwona ramka — po terminie.",
+      },
       kanbanMoveDenied: "Brak uprawnień do tego przejścia.",
       action: {
         assign: "Przydziel",
@@ -1796,6 +1803,13 @@ const TRANSLATIONS = {
 
   en: {
     tickets: {
+      cal: {
+        months: ["January","February","March","April","May","June","July","August","September","October","November","December"],
+        days: ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],
+        daysShort: ["Mo","Tu","We","Th","Fr","Sa","Su"],
+        today: "Today", scopeMine: "Mine", scopeAll: "All",
+        modeMonth: "Month", modeWeek: "Week", hint: "Click a ticket to open details. Red border — overdue.",
+      },
       kanbanMoveDenied: "No permission for this transition.",
       action: {
         assign: "Assign",
@@ -3587,6 +3601,13 @@ const TRANSLATIONS = {
 
   de: {
     tickets: {
+      cal: {
+        months: ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"],
+        days: ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"],
+        daysShort: ["Mo","Di","Mi","Do","Fr","Sa","So"],
+        today: "Heute", scopeMine: "Meine", scopeAll: "Alle",
+        modeMonth: "Monat", modeWeek: "Woche", hint: "Ticket anklicken für Details. Rote Umrandung — überfällig.",
+      },
       kanbanMoveDenied: "Keine Berechtigung für diesen Übergang.",
       action: {
         assign: "Zuweisen",
