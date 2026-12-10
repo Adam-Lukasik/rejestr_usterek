@@ -57,12 +57,14 @@ DEFAULT_TICKET_TYPES = [
 _DB_PATH = None
 
 def configure(db_path):
+    """db_path: sciezka albo callable zwracajacy sciezke (lazy — testy nadpisuja app.DB_PATH)."""
     global _DB_PATH
     _DB_PATH = db_path
 
 def get_db():
-    if _DB_PATH:
-        return db_layer.connect(_DB_PATH, wal=True)
+    path = _DB_PATH() if callable(_DB_PATH) else _DB_PATH
+    if path:
+        return db_layer.connect(path, wal=True)
     return db_layer.connect(wal=True)
 
 

@@ -43,8 +43,9 @@ def configure(db_path, public_url=""):
 
 def _conn():
     # dual-engine (SQLite/PostgreSQL) — jak tickets_service; db_layer emuluje Row
-    if _DB_PATH and db_layer.ENGINE == "sqlite":
-        return db_layer.connect(_DB_PATH, wal=True)
+    path = _DB_PATH() if callable(_DB_PATH) else _DB_PATH
+    if path and db_layer.ENGINE == "sqlite":
+        return db_layer.connect(path, wal=True)
     return db_layer.connect(wal=True)
 
 

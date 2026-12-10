@@ -218,8 +218,8 @@ if not os.path.isabs(DB_PATH):
 db_layer.configure(CFG)
 backup_service.configure(DB_PATH, CFG, DATA_DIR)
 zuken_service.configure(DB_PATH, DATA_DIR)
-tickets_service.configure(DB_PATH)
-notify_service.configure(DB_PATH)
+tickets_service.configure(lambda: DB_PATH)
+notify_service.configure(lambda: DB_PATH)
 notify_service.start_digest_scheduler()
 
 def get_db_connection():
