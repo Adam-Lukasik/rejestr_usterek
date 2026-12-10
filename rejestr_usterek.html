@@ -1637,6 +1637,34 @@
         <span class="nav-badge" style="background:linear-gradient(135deg, #0284c7, #2563eb); color:#fff; font-weight:700; font-size:9.5px; padding:1px 5px; border-radius:4px;">E3</span>
       </div>
 
+      <div class="nav-section-title" id="nav-section-tickets" style="display:none;" data-i18n="nav.sectionTickets">Zgłoszenia</div>
+
+      <div class="nav-item" data-view="tickets-kanban" id="nav-tickets-kanban" style="display:none;" title="Tablica kanban zgłoszeń" data-i18n-title="nav.ticketsKanbanTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="3" width="5" height="12" rx="1"/><rect x="17" y="3" width="5" height="8" rx="1"/></svg>
+        <span data-i18n="nav.ticketsKanban">Kanban</span>
+        <span class="nav-badge alert" id="nav-badge-tickets" style="display:none;">0</span>
+      </div>
+
+      <div class="nav-item" data-view="tickets-calendar" id="nav-tickets-calendar" style="display:none;" title="Kalendarz terminów zgłoszeń" data-i18n-title="nav.ticketsCalendarTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span data-i18n="nav.ticketsCalendar">Kalendarz</span>
+      </div>
+
+      <div class="nav-item" data-view="tickets-list" id="nav-tickets-list" style="display:none;" title="Lista wszystkich zgłoszeń z filtrami" data-i18n-title="nav.ticketsListTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span data-i18n="nav.ticketsList">Lista zgłoszeń</span>
+      </div>
+
+      <div class="nav-item" id="nav-tickets-new" style="display:none;" onclick="tkOpenForm(null, {})" title="Nowe zgłoszenie do systemu ticketów" data-i18n-title="nav.ticketsNewTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        <span data-i18n="nav.ticketsNew">Nowe zgłoszenie</span>
+      </div>
+
+      <div class="nav-item" data-view="tickets-admin" id="nav-tickets-admin" style="display:none;" title="Administracja Systemem Zgłoszeń — działy i uprawnienia" data-i18n-title="nav.ticketsAdminTitle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span data-i18n="nav.ticketsAdmin">Administracja</span>
+      </div>
+
       <div class="nav-section-title" data-i18n="nav.sectionProject">Projekt</div>
 
       <div class="nav-item" data-view="project-hub" id="nav-project-hub" title="Panel projektu — pliki Bazy wiedzy, dokumenty, zestawienia, kontrola schematów i reworki" data-i18n-title="nav.projectHubTitle">
@@ -2264,6 +2292,22 @@
     </section>
 
     <!-- ── WIDOK: PANEL PROJEKTU (hub) ── -->
+    <!-- ── WIDOK: KANBAN ZGŁOSZEŃ ── -->
+    <section class="view-panel" id="view-tickets-kanban">
+    </section>
+
+    <!-- ── WIDOK: KALENDARZ ZGŁOSZEŃ ── -->
+    <section class="view-panel" id="view-tickets-calendar">
+    </section>
+
+    <!-- ── WIDOK: LISTA ZGŁOSZEŃ ── -->
+    <section class="view-panel" id="view-tickets-list">
+    </section>
+
+    <!-- ── WIDOK: ADMINISTRACJA ZGŁOSZEŃ ── -->
+    <section class="view-panel" id="view-tickets-admin">
+    </section>
+
     <section class="view-panel" id="view-project-hub">
       <div style="padding:20px; flex:1; overflow-y:auto; max-width:1100px; margin:0 auto; width:100%;">
 
@@ -2333,6 +2377,15 @@
               <div style="font-size:13.5px; font-weight:800; color:var(--text-main);" data-i18n="hub.tileUnits">Lista usterek</div>
               <div style="font-size:11.5px; color:var(--text-muted); line-height:1.4;" data-i18n="hub.tileUnitsDesc">Usterki przypisane do egzemplarza — wydruk do podpisu i eksport dla jakości</div>
             </div>
+          </div>
+
+          <div class="hub-tile" id="hub-tile-tickets" style="display:none;" onclick="switchView('tickets-kanban')" data-i18n-title="hub.tileTicketsTitle" title="System Zgłoszeń — tablica kanban zadań i zgłoszeń ECR/ECN">
+            <div class="hub-tile-icon" style="background:rgba(245,158,11,.12);">🗂️</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:13.5px; font-weight:800; color:var(--text-main);" data-i18n="hub.tileTickets">Zgłoszenia</div>
+              <div style="font-size:11.5px; color:var(--text-muted); line-height:1.4;" data-i18n="hub.tileTicketsDesc">Zadania, ECR/ECN i usterki produkcyjne — kanban, terminy, przydział</div>
+            </div>
+            <span class="nav-badge alert hub-tile-badge" id="hub-badge-tickets" style="display:none;">0</span>
           </div>
 
         </div>
@@ -3126,9 +3179,223 @@
             <span data-i18n="ui.users.isDev">Deweloper (narzędzia deweloperskie; nadaje tylko deweloper)</span>
           </label>
         </div>
+        <div id="ue-tickets-section" style="display:none; border-top:1px solid var(--border); padding-top:10px; margin-bottom:10px;">
+          <div style="font-size:11.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:8px;" data-i18n="ui.users.ticketsSection">System Zgłoszeń</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="ui.users.department">Dział</label>
+              <select id="ue-department"><option value="">—</option></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="ui.users.teamsWebhook">Webhook Teams (powiadomienia)</label>
+              <input type="url" id="ue-teams-webhook" placeholder="https://…">
+            </div>
+          </div>
+          <div style="display:flex; gap:18px; flex-wrap:wrap;">
+            <label style="display:flex; align-items:center; gap:8px; font-weight:500; cursor:pointer; font-size:13px;">
+              <input type="checkbox" id="ue-is-manager" style="width:16px; height:16px; cursor:pointer;">
+              <span data-i18n="ui.users.isManager">Kierownik działu (przydział i zamykanie zgłoszeń)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:500; cursor:pointer; font-size:13px;">
+              <input type="checkbox" id="ue-is-ticket-admin" style="width:16px; height:16px; cursor:pointer;">
+              <span data-i18n="ui.users.isTicketAdmin">Administrator Systemu Zgłoszeń</span>
+            </label>
+          </div>
+        </div>
         <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
           <button type="button" class="btn-secondary-action" onclick="closeModal('modal-user-edit')" data-i18n="ui.common.cancel">Anuluj</button>
           <button type="submit" class="btn-primary-action" data-i18n="ui.users.saveUser">Zapisz użytkownika</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════ MODAL: FORMULARZ ZGŁOSZENIA (ticket) ════════════ -->
+<div class="modal-backdrop" id="modal-ticket-form" style="display:none;" onclick="if(event.target===this)closeModal('modal-ticket-form')">
+  <div class="modal-box" style="max-width:640px;">
+    <div class="modal-header">
+      <h3 id="tkf-title-modal" data-i18n="tickets.form.newTitle">Nowe zgłoszenie</h3>
+      <button class="btn-close-modal" onclick="closeModal('modal-ticket-form')">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="form-ticket" onsubmit="tkSubmitForm(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label data-i18n="tickets.form.type">Typ *</label>
+            <select id="tkf-type"></select>
+          </div>
+          <div class="form-group">
+            <label data-i18n="tickets.form.dept">Dział *</label>
+            <select id="tkf-dept"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="tickets.form.title">Tytuł *</label>
+          <input type="text" id="tkf-title" required data-i18n-placeholder="tickets.form.titlePh" placeholder="Krótki opis zgłoszenia">
+        </div>
+        <div class="form-group">
+          <label data-i18n="tickets.form.desc">Opis</label>
+          <textarea id="tkf-desc" rows="4" data-i18n-placeholder="tickets.form.descPh" placeholder="Szczegóły, kontekst, oczekiwany efekt…"></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label data-i18n="tickets.form.project">Projekt PS (opcjonalnie)</label>
+            <select id="tkf-project"></select>
+          </div>
+          <div class="form-group" id="tkf-record-row" style="display:none;">
+            <label data-i18n="tickets.form.linkedDefect">Powiązana usterka</label>
+            <input type="text" id="tkf-record" readonly style="opacity:0.7;">
+          </div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="tickets.form.attachments">Załączniki</label>
+          <div style="display:flex; gap:10px; margin-bottom:6px;">
+            <label style="font-size:12.5px; color:var(--accent); cursor:pointer;">📷 <span data-i18n="tickets.form.addPhotos">Dodaj zdjęcia</span>
+              <input type="file" accept="image/*" multiple style="display:none;" onchange="tkHandleFormFiles(this, 'photo')"></label>
+            <label style="font-size:12.5px; color:var(--accent); cursor:pointer;">📄 <span data-i18n="tickets.form.addDocs">Dodaj pliki</span>
+              <input type="file" multiple style="display:none;" onchange="tkHandleFormFiles(this, 'doc')"></label>
+          </div>
+          <div id="tkf-attachments" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+        <div id="tkf-err" style="display:none; color:var(--red); font-size:12.5px; margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn-secondary-action" onclick="closeModal('modal-ticket-form')" data-i18n="ui.common.cancel">Anuluj</button>
+          <button type="submit" class="btn-primary-action" id="tkf-submit" data-i18n="tickets.form.save">Zapisz zgłoszenie</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════ MODAL: SZCZEGÓŁ ZGŁOSZENIA ════════════ -->
+<div class="modal-backdrop" id="modal-ticket-detail" style="display:none;" onclick="if(event.target===this)tkCloseDetail()">
+  <div class="modal-box" style="max-width:980px; width:94vw;" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h3 id="tkd-title" style="font-size:15px;">—</h3>
+      <button class="btn-close-modal" onclick="tkCloseDetail()">✕</button>
+    </div>
+    <div class="modal-body" id="tkd-body" style="max-height:76vh; overflow-y:auto;"></div>
+  </div>
+</div>
+
+<!-- ════════════ MODAL: PRZYDZIAŁ ZGŁOSZENIA ════════════ -->
+<div class="modal-backdrop" id="modal-ticket-assign" style="display:none; z-index:10055;" onclick="if(event.target===this)closeModal('modal-ticket-assign')">
+  <div class="modal-box" style="max-width:420px;">
+    <div class="modal-header">
+      <h3 data-i18n="tickets.assign.title">Przydział zgłoszenia</h3>
+      <button class="btn-close-modal" onclick="closeModal('modal-ticket-assign')">✕</button>
+    </div>
+    <div class="modal-body">
+      <form onsubmit="tkSubmitAssign(event)">
+        <div class="form-group">
+          <label data-i18n="tickets.assign.assignee">Wykonawca</label>
+          <select id="tka-assignee"></select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label data-i18n="tickets.assign.due">Termin</label>
+            <input type="date" id="tka-due">
+          </div>
+          <div class="form-group">
+            <label data-i18n="tickets.assign.priority">Priorytet</label>
+            <select id="tka-priority">
+              <option value="low" data-i18n="tickets.priority.low">Niski</option>
+              <option value="normal" data-i18n="tickets.priority.normal">Normalny</option>
+              <option value="high" data-i18n="tickets.priority.high">Wysoki</option>
+              <option value="critical" data-i18n="tickets.priority.critical">Krytyczny</option>
+            </select>
+          </div>
+        </div>
+        <div id="tka-err" style="display:none; color:var(--red); font-size:12.5px; margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn-secondary-action" onclick="closeModal('modal-ticket-assign')" data-i18n="ui.common.cancel">Anuluj</button>
+          <button type="submit" class="btn-primary-action" data-i18n="ui.common.save">Zapisz</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════ MODAL: DZIAŁ (formularz) ════════════ -->
+<div class="modal-backdrop" id="modal-ticket-dept" style="display:none; z-index:10055;" onclick="if(event.target===this)closeModal('modal-ticket-dept')">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="modal-header">
+      <h3 data-i18n="tickets.admin.deptFormTitle">Dział</h3>
+      <button class="btn-close-modal" onclick="closeModal('modal-ticket-dept')">✕</button>
+    </div>
+    <div class="modal-body">
+      <form onsubmit="tkSubmitDept(event)">
+        <input type="hidden" id="tkdf-id">
+        <div class="form-row">
+          <div class="form-group">
+            <label data-i18n="tickets.admin.deptKey">Klucz *</label>
+            <input type="text" id="tkdf-key" required placeholder="np. jakosc" style="text-transform:lowercase;">
+          </div>
+          <div class="form-group">
+            <label data-i18n="tickets.admin.deptName">Nazwa *</label>
+            <input type="text" id="tkdf-name" required placeholder="np. Kontrola Jakości">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label data-i18n="tickets.admin.deptColor">Kolor</label>
+            <input type="color" id="tkdf-color" value="#2563eb" style="height:34px; padding:2px;">
+          </div>
+          <div class="form-group">
+            <label data-i18n="tickets.admin.deptActive">Aktywny</label>
+            <input type="checkbox" id="tkdf-active" checked style="width:17px; height:17px;">
+          </div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="tickets.admin.deptWebhook">Webhook Teams działu (opcjonalnie)</label>
+          <input type="url" id="tkdf-webhook" placeholder="https://…powerautomate…">
+        </div>
+        <div class="form-group">
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+            <input type="checkbox" id="tkdf-notify" style="width:16px; height:16px;">
+            <span data-i18n="tickets.admin.deptNotifyNew">Powiadamiaj na webhook o nowych zgłoszeniach w dziale</span>
+          </label>
+        </div>
+        <div id="tkdf-err" style="display:none; color:var(--red); font-size:12.5px; margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn-secondary-action" onclick="closeModal('modal-ticket-dept')" data-i18n="ui.common.cancel">Anuluj</button>
+          <button type="submit" class="btn-primary-action" data-i18n="ui.common.save">Zapisz</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════ MODAL: NOWE KONTO OPERATORA ════════════ -->
+<div class="modal-backdrop" id="modal-ticket-operator" style="display:none; z-index:10055;" onclick="if(event.target===this)closeModal('modal-ticket-operator')">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header">
+      <h3 data-i18n="tickets.admin.operatorFormTitle">Nowe konto operatora</h3>
+      <button class="btn-close-modal" onclick="closeModal('modal-ticket-operator')">✕</button>
+    </div>
+    <div class="modal-body">
+      <form onsubmit="tkSubmitOperator(event)">
+        <div class="form-group">
+          <label data-i18n="ui.users.username">Login *</label>
+          <input type="text" id="tkop-username" required>
+        </div>
+        <div class="form-group">
+          <label data-i18n="ui.users.fullName">Imię i Nazwisko *</label>
+          <input type="text" id="tkop-fullname" required>
+        </div>
+        <div class="form-group">
+          <label data-i18n="ui.users.emailLabel">Adres e-mail</label>
+          <input type="email" id="tkop-email">
+        </div>
+        <div class="form-group">
+          <label data-i18n="tickets.admin.operatorPw">Hasło początkowe * (min. 4 znaki; wymagana zmiana przy 1. logowaniu)</label>
+          <input type="text" id="tkop-password" required minlength="4">
+        </div>
+        <div id="tkop-err" style="display:none; color:var(--red); font-size:12.5px; margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+          <button type="button" class="btn-secondary-action" onclick="closeModal('modal-ticket-operator')" data-i18n="ui.common.cancel">Anuluj</button>
+          <button type="submit" class="btn-primary-action" data-i18n="tickets.admin.createOperator">Utwórz konto</button>
         </div>
       </form>
     </div>
@@ -3739,6 +4006,7 @@
 
 <!-- Moduł Tłumaczeń (i18n) -->
 <script src="/translations.js"></script>
+<script src="/tickets.js"></script>
 
 <!-- ════════════ LOGIKA JAVASCRIPT APLIKACJI ════════════ -->
 <script>
@@ -3770,6 +4038,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!v || !v.version) return;
     document.querySelectorAll('.version-tag').forEach(el => el.textContent = 'v' + v.version);
     document.title = 'Rejestr Usterek v' + v.version + ' - Panel Diagnostyki i Serwisu';
+    STATE.serverMode = !!v.serverMode;
+    if (typeof ticketsNavVisibility === 'function') ticketsNavVisibility();
   }).catch(() => {});
   if (typeof applyLanguage === 'function') applyLanguage(getLanguage());
   applyTheme(STATE.theme);
@@ -3885,6 +4155,8 @@ function goToResetStep(step) {
 
 function startPolling() {
   if (STATE.pollTimer) clearInterval(STATE.pollTimer);
+  // Operator nie korzysta z rejestru — polling usterek jest zbędny (i generuje 403)
+  if (STATE.activeUser && STATE.activeUser.role === 'operator') return;
   STATE.pollTimer = setInterval(loadAllData, 4000);
 }
 
@@ -3931,6 +4203,24 @@ async function apiCall(endpoint, method = 'GET', body = null) {
 /* ── GŁÓWNE POBIERANIE DANYCH ── */
 async function loadAllData() {
   try {
+    // Operator (tylko System Zgłoszeń) — nie ładuj danych rejestru usterek
+    if (STATE.activeUser && STATE.activeUser.role === 'operator') {
+      const [usersResp, meResp] = await Promise.all([
+        apiCall('/api/users/list').catch(() => []),
+        apiCall('/api/auth/me').catch(() => null)
+      ]);
+      STATE.users = usersResp || [];
+      if (meResp && meResp.user) STATE.activeUser = meResp.user;
+      updateConnectionStatus(true);
+      updateUserBadge();
+      if (typeof ticketsNavVisibility === 'function') ticketsNavVisibility();
+      if (typeof ticketsInit === 'function') await ticketsInit();
+      if (!STATE.currentView || !String(STATE.currentView).startsWith('tickets-')) {
+        // tymczasowo lista — po Etapie C domyślny stanie się kanban
+        switchView(typeof tkRenderKanban === 'function' ? 'tickets-kanban' : 'tickets-list');
+      }
+      return;
+    }
     const [recs, lists, usersResp, meResp] = await Promise.all([
       apiCall('/api/records'),
       apiCall('/api/lists'),
@@ -3964,6 +4254,9 @@ async function loadAllData() {
     if (STATE.currentView === 'dictionaries') renderDictionaries();
     if (STATE.currentView === 'users') renderUsersTable();
     maybeSuggestDefaultPS();
+    // System Zgłoszeń — widoczność menu + inicjalizacja (tylko serverMode)
+    if (typeof ticketsNavVisibility === 'function') ticketsNavVisibility();
+    if (typeof ticketsInit === 'function' && STATE.serverMode) ticketsInit();
   } catch (err) {
     updateConnectionStatus(false);
   }
@@ -4005,7 +4298,10 @@ function updateUserBadge() {
     if (u.role === 'admin' && u.is_dev) roleEl.textContent = t('nav.roleDev');
     else if (u.role === 'admin') roleEl.textContent = t('nav.roleAdmin');
     else if (u.role === 'podglad') roleEl.textContent = t('js.common.viewer');
+    else if (u.role === 'operator') roleEl.textContent = t('nav.roleOperator');
     else roleEl.textContent = t('nav.roleTech');
+    // admin zgłoszeń — dopisek przy roli
+    if (u.is_ticket_admin) roleEl.textContent += ' · ' + t('nav.roleTicketAdmin');
   }
   const navDev = document.getElementById('nav-developer');
   if (navDev) navDev.style.display = (u.role === 'admin' && u.is_dev) ? 'flex' : 'none';
@@ -4063,6 +4359,10 @@ function switchView(viewName) {
   if (viewName === 'schema-audit') loadSchemaAuditView();
   if (viewName === 'developer') loadDeveloperView();
   if (viewName === 'backup') { loadBackupStatus(); refreshUpdateVersion(); }
+  if (viewName === 'tickets-list' && typeof tkRenderList === 'function') tkRenderList();
+  if (viewName === 'tickets-kanban' && typeof tkRenderKanban === 'function') tkRenderKanban();
+  if (viewName === 'tickets-calendar' && typeof tkRenderCalendar === 'function') tkRenderCalendar();
+  if (viewName === 'tickets-admin' && typeof tkRenderAdmin === 'function') tkRenderAdmin();
 }
 
 
@@ -9059,6 +9359,23 @@ async function renderUsersTable() {
   }
 }
 
+/* ── Pola Systemu Zgłoszeń w edycji użytkownika (bootstrap: nadaje admin rejestru) ── */
+async function userEditTicketSectionInit(department, isManager, teamsWebhook, isTicketAdmin) {
+  const sec = document.getElementById('ue-tickets-section');
+  if (!sec) return;
+  if (!STATE.serverMode) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const sel = document.getElementById('ue-department');
+  try {
+    const depts = await apiCall('/api/departments');
+    sel.innerHTML = '<option value="">—</option>' + depts.map(d => `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join('');
+  } catch(e) { sel.innerHTML = '<option value="">—</option>'; }
+  sel.value = department || '';
+  document.getElementById('ue-is-manager').checked = !!isManager;
+  document.getElementById('ue-teams-webhook').value = teamsWebhook || '';
+  document.getElementById('ue-is-ticket-admin').checked = !!isTicketAdmin;
+}
+
 function openNewUserDialog() {
   document.getElementById('modal-user-title').textContent = t('ui.users.modalNew');
   document.getElementById('ue-id').value = '';
@@ -9073,6 +9390,7 @@ function openNewUserDialog() {
   document.getElementById('ue-must-change').checked = true;
   document.getElementById('ue-dev-row').style.display = _isDev() ? '' : 'none';
   document.getElementById('ue-dev').checked = false;
+  userEditTicketSectionInit('', false, '', false);
   openModal('modal-user-edit');
 }
 
@@ -9093,6 +9411,7 @@ function editUserDialog(id) {
   document.getElementById('ue-must-change').checked = Boolean(u.must_change_password);
   document.getElementById('ue-dev-row').style.display = _isDev() ? '' : 'none';
   document.getElementById('ue-dev').checked = Boolean(u.is_dev);
+  userEditTicketSectionInit(u.department, u.is_manager, u.teams_webhook, u.is_ticket_admin);
   openModal('modal-user-edit');
 }
 
@@ -9109,7 +9428,7 @@ document.getElementById('form-user-edit').addEventListener('submit', async (e) =
 
   try {
     if (id) {
-      const payload = { username, full_name, email, phone, role, is_active: 1, must_change_password };
+      const payload = { username, full_name, email, phone, role, is_active: 1, must_change_password, department: document.getElementById('ue-department').value, is_manager: document.getElementById('ue-is-manager').checked ? 1 : 0, teams_webhook: document.getElementById('ue-teams-webhook').value.trim(), is_ticket_admin: document.getElementById('ue-is-ticket-admin').checked ? 1 : 0 };
       if (_isDev()) payload.is_dev = document.getElementById('ue-dev').checked ? 1 : 0;
       await apiCall(`/api/users/${id}`, 'PUT', payload);
       if (password) {
@@ -9117,7 +9436,7 @@ document.getElementById('form-user-edit').addEventListener('submit', async (e) =
       }
       showToast(t('js.users.updated'), 'success');
     } else {
-      const body = { username, full_name, email, phone, role, password, must_change_password };
+      const body = { username, full_name, email, phone, role, password, must_change_password, department: document.getElementById('ue-department').value, is_manager: document.getElementById('ue-is-manager').checked ? 1 : 0, teams_webhook: document.getElementById('ue-teams-webhook').value.trim(), is_ticket_admin: document.getElementById('ue-is-ticket-admin').checked ? 1 : 0 };
       if (_isDev()) body.is_dev = document.getElementById('ue-dev').checked ? 1 : 0;
       await apiCall('/api/users', 'POST', body);
       showToast(t('js.users.created'), 'success');

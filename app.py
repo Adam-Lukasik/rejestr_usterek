@@ -1104,6 +1104,7 @@ def api_version():
     return jsonify({
         "version": VERSION,
         "data_refresh_needed": dv < DATA_VERSION,
+        "serverMode": _is_server_mode(),
     })
 
 
@@ -2029,8 +2030,8 @@ def create_user():
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            INSERT INTO users (id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev, department, is_manager, teams_webhook, is_ticket_admin, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             new_id,
             username,
@@ -2043,6 +2044,10 @@ def create_user():
             1,
             must_change,
             is_dev,
+            (data.get("department") or "").strip(),
+            1 if data.get("is_manager") else 0,
+            (data.get("teams_webhook") or "").strip(),
+            1 if data.get("is_ticket_admin") else 0,
             _dt.now().isoformat(timespec="seconds")
         ))
         conn.commit()
@@ -4047,6 +4052,22 @@ def api_ticket_photo_get(photo_id):
         return jsonify({"error": smsg("notFound")}), 404
     return jsonify({"filename": row["filename"],
                     "data": base64.b64encode(row["data"]).decode()})
+
+@app.route("/api/ticket-photos/<photo_id>/raw", methods=["GET"])
+def api_ticket_photo_raw(photo_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute("SELECT data FROM ticket_photos WHERE id=?", (photo_id,)).fetchone()
+    conn.close()
+    if not row:
+        return smsg("notFound"), 404
+    resp = Response(row["data"], mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
 
 @app.route("/api/ticket-photos/<photo_id>", methods=["DELETE"])
 def api_ticket_photo_delete(photo_id):
