@@ -653,8 +653,20 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   raport różnic i czasów, błędy SQL), `tools/load_test.py` (równoległe klienty HTTP).
   Znane różnice: remisy w niedeterministycznych zapytaniach (inna wybrana rewizja przy zduplikowanych
   danych, kolejność wierszy przy równych kluczach) — raportowane jako DIFF/ORDER w różnicówce.
-- Docker PG: `docker/docker-compose.pg.yml` (postgres:15 + aplikacja, `POSTGRES_PASSWORD` w `.env`);
-  obraz aplikacji ma `postgresql-client` (zgodny z serwerem 15).
+  Migracja NIE kopiuje `sync_ctl`/`sync_log` (są lokalne dla instancji; skopiowanie `instance_id` psuje sync,
+  a triggery PG dopisują log już podczas COPY) — serwer zachowuje własny `instance_id` i na końcu seeduje log.
+  Weryfikacja długości kolumn TEXT liczy po stronie Pythona jak migrator (UTF-8 replace + bez NUL), bo surowe
+  `LENGTH()` SQLite potrafi dawać fałszywe różnice na niepoprawnych bajtach UTF-8.
+- Docker PG: `docker/docker-compose.pg.yml` (postgres:15 + aplikacja, `POSTGRES_PASSWORD` w `.env`; generować
+  alfanumeryczne, bo trafia do URL). Lokalny pilot Windows/Docker Desktop: `docker-compose.pg.local.yml`
+  (w paczce serwerowej) — app tylko `127.0.0.1:5050`, PG tylko `127.0.0.1:55432` (na notebooku 5432/5433
+  bywają zajęte), dane PG w nazwanym wolumenie `pgdata` zamiast bind-mountu Windows. Komenda z katalogu
+  paczki: `docker compose -f docker-compose.pg.yml -f docker-compose.pg.local.yml up -d --build`.
+  Sprawdzone 10.12.2026: build, migracja realnej bazy, `/api/selfcheck`, auto-backup `.pgdump` czytelny
+  przez `pg_restore --list`, sync w obu kierunkach. Docker CLI po instalacji per-user bywa poza PATH:
+  `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`. `docker exec` ze ścieżkami `/app/...`
+  w Git Bash wymaga `MSYS2_ARG_CONV_EXCL='*'`. Obraz `python:3.12-slim` instaluje obecnie pg_client 17;
+  z serwerem PG 15 dump/restore-list działa (nowszy pg_dump obsługuje starszy serwer).
 
 ## Synchronizacja przyrostowa (sync_service.py, niezależna od silnika)
 
@@ -664,6 +676,8 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   kursory `push:<url>`/`pull:<url>`, last_run), wyzwalacze AFTER INSERT/UPDATE/DELETE na tabelach z `SPECS`
   (SQLite: 3 triggery/tabela; PG: funkcja plpgsql + trigger), `defect_units.uid` (UUID, klucz synchronizacji —
   lokalne `id` jest całkowite i NIE wędruje) + `updated_at`, seed logu istniejącymi wierszami.
+  Przed migracją bazy notebooka do nowego huba trzeba najpierw uruchomić `install()` na SQLite — `uid` powstaje
+  raz u klienta i jest kopiowany; inaczej klient i hub wygenerują różne klucze dla tych samych wpisów.
   `sync_ctl.ctx`: '' = zapis lokalny (origin ''), '-' = wyciszone (klient stosuje pobrane zmiany — brak echa),
   `<instance_id>` = serwer stosuje push klienta (logowane z origin klienta, więc inni klienci pobiorą, a źródło nie).
 - Strategie (SPECS): `lww` (records, solutions, defect_units: nowszy updated_at/created wygrywa; usunięcie wygrywa
@@ -676,7 +690,9 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Endpointy (admin): `GET /api/sync/info|changes`, `POST /api/sync/push|fetch|run`. `POST /api/sync/run` bierze konfigurację
   `SYNC: {URL, USER, PASSWORD}` z secrets.json (przycisk „Synchronizuj dane z serwerem” w ustawieniach kopii).
   Kolejność: push lokalnych zmian (seq > push-cursor), potem pull (seq > pull-cursor − `SEQ_OVERLAP`, bo commit w PG
-  może być poza kolejnością seq; apply jest idempotentny). Kursory w `sync_ctl` per adres peera.
+  może być poza kolejnością seq; apply jest idempotentny). Kursory w `sync_ctl` per adres peera. Wynik `pulled`
+  może przy każdej synchronizacji wynosić do `SEQ_OVERLAP` (20) nawet bez nowych danych — liczy ponownie pobrane
+  pozycje z overlapu; oznaką braku pracy jest `pushed=0` i brak zmian w `report`.
 - Znaczniki czasu LWW pochodzą z zegarów maszyn (czas lokalny ISO) — NTP wymagane; PG ma `SET TIME ZONE Europe/Warsaw`
   (`RU_PG_TZ`). Zapisy lokalne w `defect_units` MUSZĄ ustawiać `updated_at` i `uid`, a kasowanie wołać `_mark_deleted`
   (tombstone z czasem usunięcia). Po sklonowaniu bazy na inną maszynę: `python tools/sync_cli.py reset-identity`.

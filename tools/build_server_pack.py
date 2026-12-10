@@ -22,7 +22,7 @@ CODE_FILES = [
     "rejestr_usterek.html", "translations.js",
 ]
 DOCKER_FILES = [
-    "Dockerfile", "docker-compose.yml", "docker-compose.pg.yml", "requirements-server.txt",
+    "Dockerfile", "docker-compose.yml", "docker-compose.pg.yml", "docker-compose.pg.local.yml", "requirements-server.txt",
     "config.docker.json", "INSTRUKCJA_DLA_IT.txt", ".dockerignore",
 ]
 

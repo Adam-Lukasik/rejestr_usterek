@@ -1,0 +1,18 @@
+# Lokalny pilot PostgreSQL na Docker Desktop (Windows).
+# Użycie z katalogu paczki serwerowej:
+#   docker compose -f docker-compose.pg.yml -f docker-compose.pg.local.yml up -d --build
+# Celowo tylko localhost: bez wystawiania pilota w LAN. PostgreSQL na 55432,
+# bo na typowym notebooku 5432/5433 mogą być już zajęte.
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:55432:5432"
+    volumes: !override
+      - pgdata:/var/lib/postgresql/data
+
+  rejestr-usterek:
+    ports: !override
+      - "127.0.0.1:5050:5050"
+
+volumes:
+  pgdata:

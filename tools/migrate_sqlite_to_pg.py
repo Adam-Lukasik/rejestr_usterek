@@ -101,8 +101,12 @@ def main():
         missing = [t for t in stables if t not in ptables]
         if missing:
             print("[WARN] tabele w SQLite bez odpowiednika w PG (pominięte):", missing)
+        sync_local = {"sync_ctl", "sync_log"}
         for t in stables:
             if t not in ptables:
+                continue
+            if t in sync_local:
+                print("  %-34s pominięte (metadane instancji sync)" % t)
                 continue
             pcols = {r[0]: r[1] for r in pg.execute(
                 "SELECT column_name, data_type FROM information_schema.columns "
@@ -147,7 +151,7 @@ def main():
         print("\n== Weryfikacja ==")
         bad = 0
         for t in stables:
-            if t not in ptables:
+            if t not in ptables or t in sync_local:
                 continue
             sc = src.execute("SELECT COUNT(*) FROM %s" % _qi(t)).fetchone()[0]
             pc = pg.execute("SELECT COUNT(*) FROM %s" % _qi(t)).fetchone()[0]
@@ -162,10 +166,19 @@ def main():
                     sl = src.execute("SELECT COALESCE(SUM(LENGTH(%s)),0) FROM %s" % (_qi(c), _qi(t))).fetchone()[0]
                     pl = pg.execute("SELECT COALESCE(SUM(octet_length(%s)),0) FROM %s" % (_qi(c), _qi(t))).fetchone()[0]
                 else:
-                    try:
-                        sl = src.execute("SELECT COALESCE(SUM(LENGTH(CAST(%s AS TEXT))),0) FROM %s" % (_qi(c), _qi(t))).fetchone()[0]
-                    except sqlite3.Error:
-                        continue
+                    if ty in ("text", "character varying", "character"):
+                        sl = 0
+                        for (v,) in src.execute("SELECT %s FROM %s" % (_qi(c), _qi(t))):
+                            if v is None:
+                                continue
+                            if isinstance(v, (bytes, bytearray, memoryview)):
+                                v = bytes(v).decode("utf-8", "replace")
+                            sl += len(str(v).replace("\x00", ""))
+                    else:
+                        try:
+                            sl = src.execute("SELECT COALESCE(SUM(LENGTH(CAST(%s AS TEXT))),0) FROM %s" % (_qi(c), _qi(t))).fetchone()[0]
+                        except sqlite3.Error:
+                            continue
                     pl = pg.execute("SELECT COALESCE(SUM(length(%s::text)),0) FROM %s" % (_qi(c), _qi(t))).fetchone()[0]
                 if int(sl) != int(pl):
                     flag += "  [kol. %s: %s vs %s]" % (c, sl, pl)
