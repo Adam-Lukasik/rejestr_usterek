@@ -4,6 +4,9 @@
 const TRANSLATIONS = {
   pl: {
     tickets: {
+      defect: {
+        create: "Utwórz zgłoszenie", createTitle: "Utwórz zgłoszenie w Systemie Zgłoszeń z tej usterki", linked: "Powiązane zgłoszenia", unavailable: "System Zgłoszeń niedostępny (tryb standalone)",
+      },
       cal: {
         months: ["styczeń","luty","marzec","kwiecień","maj","czerwiec","lipiec","sierpień","wrzesień","październik","listopad","grudzień"],
         days: ["poniedziałek","wtorek","środa","czwartek","piątek","sobota","niedziela"],
@@ -1803,6 +1806,9 @@ const TRANSLATIONS = {
 
   en: {
     tickets: {
+      defect: {
+        create: "Create ticket", createTitle: "Create a Ticket System ticket from this defect", linked: "Linked tickets", unavailable: "Ticket System unavailable (standalone mode)",
+      },
       cal: {
         months: ["January","February","March","April","May","June","July","August","September","October","November","December"],
         days: ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],
@@ -3601,6 +3607,9 @@ const TRANSLATIONS = {
 
   de: {
     tickets: {
+      defect: {
+        create: "Ticket erstellen", createTitle: "Ticket im Ticketsystem aus diesem Mangel erstellen", linked: "Verknüpfte Tickets", unavailable: "Ticketsystem nicht verfügbar (Standalone-Modus)",
+      },
       cal: {
         months: ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"],
         days: ["Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"],

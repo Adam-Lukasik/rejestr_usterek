@@ -1377,3 +1377,50 @@ async function tkSubmitOperator(e) {
     errBox.style.display = 'block';
   }
 }
+/* ── Integracja z rejestrem usterek ──────────────────────────────────────── */
+function tkCreateFromDefect(recordId) {
+  if (!ticketsAvailable() || !TK.inited) {
+    showToast(t('tickets.defect.unavailable'), 'error');
+    return;
+  }
+  const r = (STATE.records || []).find(x => x.id === recordId);
+  const probPick = r ? (typeof pickLang === 'function' ? pickLang(r, 'opisProblem') : { text: r.opisProblem || '' }) : { text: '' };
+  const title = r ? (r.klient + ' ' + r.model + ' — ' + (r.typ || '')).slice(0, 180) : '';
+  const descParts = [];
+  if (probPick.text) descParts.push(probPick.text);
+  if (r && r.element) descParts.push('\n' + (t('print.element') || 'Element') + ': ' + r.element);
+  if (r && r.vin) descParts.push('VIN: ' + r.vin);
+  tkOpenForm(null, {
+    type: 'usterka_prod',
+    record_id: recordId,
+    project_ps: (r && r.projekt) || '',
+    title: title,
+    description: descParts.join('\n'),
+  });
+}
+
+async function tkRenderDefectTickets(recordId) {
+  const host = document.getElementById('defect-linked-tickets');
+  if (!host) return;
+  let rows = [];
+  try {
+    const d = await apiCall('/api/tickets?record_id=' + encodeURIComponent(recordId));
+    rows = d.tickets || [];
+  } catch (e) { return; }
+  if (!rows.length) { host.innerHTML = ''; return; }
+  host.innerHTML = `
+    <div class="detail-section-card" style="margin-bottom:0;">
+      <div class="section-card-title">${tkEsc(t('tickets.defect.linked'))}</div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        ${rows.map(r => `
+          <div onclick="tkOpenTicket('${r.id}')" style="display:flex; align-items:center; gap:9px; padding:7px 11px; background:var(--bg-card-subtle); border:1px solid var(--border); border-left:3px solid ${tkDeptColor(r.department)}; border-radius:8px; cursor:pointer;">
+            <span style="font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; color:#fff; background:${tkDeptColor(r.department)};">${tkEsc(tkTypePrefix(r.type))}</span>
+            <span style="font-size:12px; font-weight:700; color:var(--accent);">${tkEsc(r.number)}</span>
+            <span style="font-size:12.5px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${tkEsc(r.title)}</span>
+            ${r.assignee_name ? `<span style="font-size:11px; color:var(--text-muted);">${tkEsc(r.assignee_name)}</span>` : ''}
+            ${r.due_date ? `<span style="font-size:11px; ${tkOverdue(r) ? 'color:var(--red); font-weight:700;' : 'color:var(--text-muted);'}">📅 ${tkFmtDate(r.due_date)}</span>` : ''}
+            <span style="font-size:10.5px; font-weight:600; padding:2px 8px; border-radius:9px; color:#fff; background:${tkStatusColor(r.status)};">${tkEsc(tkStatusLabel(r.status))}</span>
+          </div>`).join('')}
+      </div>
+    </div>`;
+}
