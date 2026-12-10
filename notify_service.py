@@ -13,13 +13,14 @@ Konfiguracja:
 - public_url w app_state['tickets_public_url'] — baza deep linków #ticket=<id>
 """
 import json
-import sqlite3
 import threading
 import time
 import queue
 import urllib.request
 import urllib.error
 from datetime import datetime as _dt
+
+import db_layer
 
 _DB_PATH = None
 _PUBLIC_URL = {"value": ""}  # cache, odświeżany z app_state
@@ -41,9 +42,10 @@ def configure(db_path, public_url=""):
 
 
 def _conn():
-    conn = sqlite3.connect(_DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
+    # dual-engine (SQLite/PostgreSQL) — jak tickets_service; db_layer emuluje Row
+    if _DB_PATH and db_layer.ENGINE == "sqlite":
+        return db_layer.connect(_DB_PATH, wal=True)
+    return db_layer.connect(wal=True)
 
 
 def _get_public_url(conn=None):
