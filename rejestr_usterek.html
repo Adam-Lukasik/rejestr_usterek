@@ -9592,7 +9592,17 @@ async function syncKb(silent = false) {
     if (btn) btn.disabled = true;
     if (el && !silent) el.textContent = t('ui.backup.kbSyncWorking');
     const r = await apiCall('/api/kb-sync', 'POST', {});
-    const msg = t('ui.backup.kbSyncDone', { c: r.copied, s: fmtBytes(r.bytes || 0), r: r.removed || 0 });
+    let msg;
+    if (r.hub) {
+      const h = r.hub;
+      msg = t('ui.backup.kbSyncHubDone', {
+        u: h.uploaded || 0, d: h.downloaded || 0,
+        r: (h.removed_local || 0) + (h.deleted_remote || 0),
+        c: Object.keys(h.conflicts || {}).length, e: (h.errors || []).length
+      });
+    } else {
+      msg = t('ui.backup.kbSyncDone', { c: r.copied, s: fmtBytes(r.bytes || 0), r: r.removed || 0 });
+    }
     if (el) el.textContent = msg;
     if (!silent || r.copied) showToast(msg, r.errors && r.errors.length ? 'info' : 'success');
     if (r.errors && r.errors.length && el) {
@@ -9615,9 +9625,16 @@ async function syncData() {
     if (btn) btn.disabled = true;
     if (el) el.textContent = t('ui.backup.dataSyncWorking');
     const r = await apiCall('/api/sync/run', 'POST', {});
-    const msg = t('ui.backup.dataSyncDone', { p: r.pushed || 0, l: r.pulled || 0, c: ((r.report || {}).conflicts || []).length });
+    let msg = t('ui.backup.dataSyncDone', { p: r.pushed || 0, l: r.pulled || 0, c: ((r.report || {}).conflicts || []).length });
+    if (r.kb) {
+      msg += ' ' + t('ui.backup.dataSyncKbDone', {
+        u: r.kb.uploaded || 0, d: r.kb.downloaded || 0,
+        c: Object.keys((r.kb || {}).conflicts || {}).length,
+        e: ((r.kb || {}).errors || []).length + (r.kb.status === 'error' ? 1 : 0)
+      });
+    }
     if (el) el.textContent = msg;
-    showToast(msg, 'success');
+    showToast(msg, r.status === 'partial' ? 'info' : 'success');
   } catch(e) {
     const m = (e.message || '') === 'sync_not_configured' ? t('ui.backup.dataSyncNoCfg') : t('js.backup.errUpdate', { v: e.message });
     if (el) el.textContent = m;

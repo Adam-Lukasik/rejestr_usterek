@@ -8,3 +8,4 @@ extract-msg==0.56.1
 pypdf==6.17.0
 psycopg[binary]==3.3.9
 psycopg-pool==3.3.3
+fonttools==4.63.0

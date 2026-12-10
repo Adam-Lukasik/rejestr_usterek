@@ -699,6 +699,33 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Narzędzia/testy: `tools/sync_cli.py` (init/api/sync/state/status/reset-identity), `python test_sync.py sqlite|postgres`
   (prawdziwy hub HTTP + klienci A/B: tworzenie, konflikt edycji, usunięcie z dziećmi, scalanie napraw serii, idempotencja).
 
+## Synchronizacja Bazy Wiedzy przez API (kb_sync_service.py)
+
+- Osobny mechanizm od sync SQL — pliki KB (PDF/XLSX/DOCX, ~1 GB) nie wędrują przez `sync_log`, tylko jako
+  całe pliki po HTTP. Trzystronny plan: stan bazowy (poprzedni zsynchronizowany hash, `DATA_DIR/.kb_server_sync_state.json`)
+  ↔ lokalna `Baza wiedzy` ↔ serwer. Klasyfikacja per plik (sha256): upload / download / delete-remote /
+  delete-local / skip. Usuwanie NIGDY nie kasuje plików — przenosi do `DATA_DIR/.kb_removed/<batch>/` po obu stronach.
+  Konflikt (zmiana po obu stronach od baseline albo edycja vs usunięcie) = zgłoszony w `conflicts`, nic nie jest
+  nadpisywane — rozwiązuje użytkownik. Pliki techniczne (`Thumbs.db`, `desktop.ini`, `.DS_Store`, `~$*`) pomijane.
+- Endpointy serwera (admin): `GET /api/kb/hub/manifest` (lista rel-path + sha256 + size), `GET|PUT|DELETE
+  /api/kb/hub/file?path=<rel>` (download/upload/usuwanie do `.kb_removed`), `POST /api/kb/hub/process` +
+  `GET /api/kb/hub/process/status` (tło: przetwarzanie/indeksowanie zmienionych projektów PS + `Komponenty`,
+  stan `_KB_PROC_STATE` z wynikami per projekt). Upload przez PUT zabezpieczony `safe_rel_path` (brak `..`
+  i ścieżek absolutnych); zapisy atomowe przez plik tymczasowy.
+- Klient: `POST /api/kb-sync` — jeśli `SYNC.URL` w secrets.json, idzie przez API hub-and-spoke
+  (`kb_sync_service.sync_with_server`, login admina z `SYNC.USER`/`PASSWORD`); bez SYNC.URL stary tryb SMB
+  (`kb_manifest.json` na udziale) — zostaje jako fallback. Po synchronizacji serwer sam indeksuje projekty
+  dotknięte uploadem/usunięciami; klient indeksuje lokalnie tylko to, co pobrał (`pulled_ps`/`pulled_components`).
+  Wynik w polu `hub` odpowiedzi; UI: przycisk „Synchronizuj Bazę Wiedzy” w ustawieniach kopii obok sync danych.
+- Indeksowanie KB na PG — znalezione w pilocie różnice silników (naprawione): podzapytanie w `FROM (...)`
+  MUSI mieć alias (SQLite nie wymaga); porównanie `file_mtime IS ?` nie działa z parametrem — obecnie
+  `COALESCE(file_mtime,-1) = ?` z wartownikiem `-1` dla braku mtime (spójne z INSERT, który zapisuje surowe NULL).
+  SELECT bez savepointa po nieudanym zapytaniu zatruwa transakcję PG do końca połączenia — pierwotny błąd SQL
+  ginie pod komunikatem „current transaction is aborted”; diagnostyka: `RU_DB_DEBUG=1` w env kontenera
+  (`docker exec -e RU_DB_DEBUG=1 ...`) wypisuje pierwsze failing SQL.
+- Serwer wymaga `fonttools` (w `docker/requirements-server.txt`) — bez niego pypdf spamuje warningami
+  i gorzej ekstrahuje tekst z części fontów; lokalny WinPython ma go zawsze, obraz Dockera nie miał.
+
 ## Weryfikacja
 
 - `node check_i18n.js` — kompletność tłumaczeń

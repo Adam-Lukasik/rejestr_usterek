@@ -11,6 +11,7 @@ import shutil
 import zipfile
 import smtplib
 import io
+import tempfile
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -24,6 +25,7 @@ from functools import wraps
 from flask import Flask, send_from_directory, request, jsonify, Response
 import db_layer
 import sync_service
+import kb_sync_service
 import zuken_service
 import backup_service
 import schema_audit
@@ -1344,6 +1346,167 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+def _kb_hub_target():
+    rel = kb_sync_service.safe_rel_path(request.args.get("path"))
+    if not rel:
+        return None, None
+    return rel, kb_sync_service.kb_join(zuken_service.BAZA_WIEDZY_DIR, rel)
+
+
+@app.route("/api/kb/hub/manifest", methods=["GET"])
+def api_kb_hub_manifest():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    root = zuken_service.BAZA_WIEDZY_DIR
+    os.makedirs(root, exist_ok=True)
+    cache_path = os.path.join(DATA_DIR, ".kb_manifest_cache.json")
+    cache = kb_sync_service.load_json(cache_path, {})
+    files = kb_sync_service.scan_kb(root, cache=cache)
+    try:
+        kb_sync_service.save_json(cache_path, files)
+    except Exception:
+        pass
+    return jsonify({"version": 1, "generated": _dt.now().isoformat(timespec="seconds"),
+                    "files": files})
+
+
+@app.route("/api/kb/hub/file", methods=["GET", "PUT", "DELETE"])
+def api_kb_hub_file():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    rel, full = _kb_hub_target()
+    if not rel or not full:
+        return jsonify({"error": "bad path"}), 400
+
+    if request.method == "GET":
+        if not os.path.isfile(full):
+            return jsonify({"error": smsg("notFound")}), 404
+        return send_from_directory(os.path.dirname(full), os.path.basename(full), as_attachment=True)
+
+    if request.method == "DELETE":
+        if not os.path.isfile(full):
+            return jsonify({"error": smsg("notFound")}), 404
+        batch = _dt.now().strftime("%Y%m%d_%H%M%S_%f")
+        dst = os.path.join(DATA_DIR, ".kb_removed", batch, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(full, dst)
+        return jsonify({"status": "ok", "removed": rel})
+
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".ruupload-", dir=os.path.dirname(full))
+    size = 0
+    h = hashlib.sha256()
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = request.stream.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                h.update(chunk)
+                size += len(chunk)
+        expected_hash = (request.headers.get("X-KB-SHA256") or "").lower()
+        expected_size = int(request.headers.get("X-KB-Size") or size)
+        if expected_hash and h.hexdigest() != expected_hash:
+            raise ValueError("niezgodna suma kontrolna")
+        if size != expected_size:
+            raise ValueError("niezgodny rozmiar")
+        os.replace(tmp, full)
+        try:
+            mtime = float(request.headers.get("X-KB-MTIME") or 0)
+            if mtime > 0:
+                os.utime(full, (mtime, mtime))
+        except (TypeError, ValueError, OSError):
+            pass
+    except ValueError as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"status": "ok", "path": rel, "size": size, "sha256": h.hexdigest()})
+
+
+_KB_PROC_LOCK = threading.Lock()
+_KB_PROC_STATE = {"running": False, "started": "", "finished": "", "current": "",
+                  "ps": [], "components": False, "results": {}, "error": ""}
+
+
+def _proc_summary(res):
+    return {"status": res.get("status", ""), "results": len(res.get("results") or []),
+            "message": res.get("message") or ""}
+
+
+def _kb_process_worker(ps_list, components, lang):
+    results = {}
+    error = ""
+    try:
+        for ps in ps_list:
+            with _KB_PROC_LOCK:
+                _KB_PROC_STATE["current"] = ps
+            try:
+                results[ps] = _proc_summary(zuken_service.process_ps_knowledge_base(ps, lang=lang))
+            except Exception as e:
+                results[ps] = {"status": "error", "results": 0, "message": str(e)[:500]}
+        if components:
+            with _KB_PROC_LOCK:
+                _KB_PROC_STATE["current"] = "Komponenty"
+            try:
+                results["Komponenty"] = _proc_summary(zuken_service.sync_components_knowledge_base(lang=lang))
+            except Exception as e:
+                results["Komponenty"] = {"status": "error", "results": 0, "message": str(e)[:500]}
+    except Exception as e:
+        error = str(e)[:500]
+    finally:
+        with _KB_PROC_LOCK:
+            _KB_PROC_STATE.update({"running": False, "finished": _dt.now().isoformat(timespec="seconds"),
+                                   "current": "", "results": results, "error": error})
+
+
+def _start_kb_processing(ps_list, components=False, lang="pl"):
+    with _KB_PROC_LOCK:
+        if _KB_PROC_STATE.get("running"):
+            out = dict(_KB_PROC_STATE)
+            out["already_running"] = True
+            return out
+        _KB_PROC_STATE.update({"running": True, "started": _dt.now().isoformat(timespec="seconds"),
+                               "finished": "", "current": "", "ps": list(ps_list),
+                               "components": bool(components), "results": {}, "error": ""})
+    threading.Thread(target=_kb_process_worker, args=(list(ps_list), bool(components), lang), daemon=True).start()
+    with _KB_PROC_LOCK:
+        return dict(_KB_PROC_STATE)
+
+
+@app.route("/api/kb/hub/process", methods=["POST"])
+def api_kb_hub_process():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    data = request.get_json(silent=True) or {}
+    ps_list = []
+    for item in list(data.get("ps") or [])[:80]:
+        ps = str(item or "").strip().upper()
+        if _valid_ps_code(ps) and ps not in ps_list:
+            ps_list.append(ps)
+    components = bool(data.get("components"))
+    if not ps_list and not components:
+        return jsonify({"error": "empty process scope"}), 400
+    return jsonify(_start_kb_processing(ps_list, components, lang=_app_lang()))
+
+
+@app.route("/api/kb/hub/process/status", methods=["GET"])
+def api_kb_hub_process_status():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    with _KB_PROC_LOCK:
+        return jsonify(dict(_KB_PROC_STATE))
+
+
 @app.route("/api/kb-sync", methods=["POST"])
 def api_kb_sync():
     """Delta-synchronizacja Bazy wiedzy z udziału aktualizacji.
@@ -1353,6 +1516,26 @@ def api_kb_sync():
     sha256 dla plików już zsynchronizowanych (Baza wiedzy ma setki MB).
     Usunięte pliki przenoszone do DATA_DIR/.kb_removed/ zamiast kasowania.
     """
+    sync_cfg = CFG.get("SYNC") or {}
+    sync_url = (sync_cfg.get("URL") or "").strip()
+    if sync_url:
+        if not _admin_required():
+            return jsonify({"error": smsg("adminRequired")}), 403
+        try:
+            kb = kb_sync_service.sync_with_server(
+                sync_url, sync_cfg.get("USER") or "", sync_cfg.get("PASSWORD") or "",
+                zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True)
+            if kb.get("pulled_ps") or kb.get("pulled_components"):
+                kb["local_processing"] = _start_kb_processing(
+                    kb.get("pulled_ps") or [], kb.get("pulled_components"), lang=_app_lang())
+            return jsonify({
+                "status": kb.get("status", "ok"), "copied": kb.get("downloaded", 0),
+                "skipped": kb.get("unchanged", 0), "removed": kb.get("removed_local", 0),
+                "bytes": kb.get("bytes_down", 0), "errors": kb.get("errors") or [],
+                "generated": _dt.now().isoformat(timespec="seconds"), "hub": kb,
+            })
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 502
     share = _update_share()
     if not share:
         return jsonify({"status": "error", "message": "Brak UPDATE_SHARE"}), 400
@@ -5320,7 +5503,21 @@ def api_sync_run():
     conn = _sync_conn()
     try:
         rep = sync_service.sync_once(conn, url, user, pw)
-        return jsonify({"status": "ok", **rep})
+        out = {"status": "ok", **rep}
+        if not data.get("skip_kb"):
+            try:
+                kb = kb_sync_service.sync_with_server(
+                    url, user, pw, zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True)
+                if (kb.get("pulled_ps") or kb.get("pulled_components")):
+                    kb["local_processing"] = _start_kb_processing(
+                        kb.get("pulled_ps") or [], kb.get("pulled_components"), lang=_app_lang())
+                out["kb"] = kb
+                if kb.get("status") != "ok" or kb.get("conflicts"):
+                    out["status"] = "partial"
+            except Exception as e:
+                out["kb"] = {"status": "error", "error": str(e)}
+                out["status"] = "partial"
+        return jsonify(out)
     except Exception as e:
         conn.rollback()
         return jsonify({"status": "error", "error": str(e)}), 502

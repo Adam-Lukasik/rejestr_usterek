@@ -49,6 +49,10 @@ backups/
 build/
 node_modules/
 tools/.kb_cache.json
+.kb_server_sync_state.json
+.kb_manifest_cache.json
+.kb_removed/
+.kb_conflicts/
 
 # Sekrety lokalne (hasło SMTP) — poza repo
 secrets.json

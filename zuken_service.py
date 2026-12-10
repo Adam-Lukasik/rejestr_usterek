@@ -3963,6 +3963,22 @@ def sync_all_knowledge_base(lang="pl"):
     return {"status": "success", "results": results}
 
 
+def sync_components_knowledge_base(lang="pl"):
+    """Indeksuje dokumentację w Baza wiedzy/Komponenty bez skanowania projektów PS."""
+    init_zuken_tables()
+    root = os.path.join(BAZA_WIEDZY_DIR, KB_COMPONENTS_DIR)
+    if not os.path.isdir(root):
+        return {"status": "success", "results": []}
+    results = []
+    for dirpath, _dirs, files in os.walk(root):
+        for f in sorted(files):
+            full_path = os.path.join(dirpath, f)
+            rel = os.path.relpath(full_path, BAZA_WIEDZY_DIR)
+            if _kb_classify_file(f) in ("pdf", "doc", "ctrl"):
+                results.append(_kb_process_file(full_path, rel, None, KB_COMPONENTS_DIR, lang))
+    return {"status": "success", "results": results}
+
+
 # ═══════════════════════════════════════════════════════════════════
 # BAZA WIEDZY DLA PROJEKTU PS — STATUS PLIKÓW, UPLOAD I PRZETWARZANIE
 # ═══════════════════════════════════════════════════════════════════
@@ -12489,8 +12505,9 @@ def _pdf_page_label_positions(schem_id, filepath, page_num, file_mtime=None):
     cur = conn.cursor()
     cur.execute("""
         SELECT labels_json FROM zuken_pdf_labelpos
-        WHERE schematic_id = ? AND page_number = ? AND file_mtime IS ?;
-    """, (schem_id, page_num, file_mtime))
+        WHERE schematic_id = ? AND page_number = ?
+          AND COALESCE(file_mtime, -1) = ?;
+    """, (schem_id, page_num, file_mtime if file_mtime is not None else -1))
     row = cur.fetchone()
     if row is not None:
         try:
@@ -12553,8 +12570,9 @@ def _pdf_page_text_positions(schem_id, filepath, page_num, file_mtime=None):
     cur = conn.cursor()
     cur.execute("""
         SELECT tokens_json FROM zuken_pdf_textpos
-        WHERE schematic_id = ? AND page_number = ? AND file_mtime IS ?;
-    """, (schem_id, page_num, file_mtime))
+        WHERE schematic_id = ? AND page_number = ?
+          AND COALESCE(file_mtime, -1) = ?;
+    """, (schem_id, page_num, file_mtime if file_mtime is not None else -1))
     row = cur.fetchone()
     if row is not None:
         try:
@@ -12887,7 +12905,7 @@ def _ps_fuse_schematic_row(cur, ps_code):
                        (SELECT COUNT(*) FROM zuken_pdf_symbols y
                         WHERE y.schematic_id = s.id AND y.symbol_name LIKE '-F%') AS nf
                 FROM zuken_pdf_schematics s
-                WHERE s.ps_code = ? AND COALESCE(s.doc_kind, 'schematic') = 'schematic')
+                WHERE s.ps_code = ? AND COALESCE(s.doc_kind, 'schematic') = 'schematic') fsq
             WHERE nf > 0
             ORDER BY (nf >= 20) DESC, is_active DESC, nf DESC, id DESC LIMIT 1;
         """, ((ps_code or "").upper(),)).fetchone()
