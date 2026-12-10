@@ -29,6 +29,7 @@ import kb_sync_service
 import zuken_service
 import backup_service
 import schema_audit
+import tickets_service
 
 
 SUPPORTED_LANGS = ("pl", "en", "de")
@@ -216,6 +217,7 @@ if not os.path.isabs(DB_PATH):
 db_layer.configure(CFG)
 backup_service.configure(DB_PATH, CFG, DATA_DIR)
 zuken_service.configure(DB_PATH, DATA_DIR)
+tickets_service.configure(DB_PATH)
 
 def get_db_connection():
     return db_layer.connect(DB_PATH, wal=True)
@@ -318,7 +320,7 @@ def get_user_from_token(token: str):
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.is_active, u.must_change_password, u.is_dev, t.expires_at
+            SELECT u.id, u.username, u.full_name, u.email, u.phone, u.role, u.is_active, u.must_change_password, u.is_dev, u.department, u.is_manager, u.teams_webhook, u.is_ticket_admin, t.expires_at
             FROM auth_tokens t
             JOIN users u ON t.user_id = u.id
             WHERE t.token = ? AND u.is_active = 1
@@ -408,6 +410,23 @@ SRV_MSG = {
     "fieldRequired": {"pl": "Pole {v} jest wymagane.", "en": "Field {v} is required.", "de": "Feld {v} ist erforderlich."},
     "variantN": {"pl": "Wariant {n}", "en": "Variant {n}", "de": "Variante {n}"},
     "notFound": {"pl": "Nie znaleziono.", "en": "Not found.", "de": "Nicht gefunden."},
+    "ticketForbidden": {"pl": "Brak uprawnień do tej operacji na zgłoszeniu.", "en": "Insufficient permissions for this ticket operation.", "de": "Unzureichende Berechtigungen für diesen Vorgang am Ticket."},
+    "ticketAdminRequired": {"pl": "Wymagane uprawnienia administratora Systemu Zgłoszeń.", "en": "Ticket system administrator privileges required.", "de": "Administratorrechte für das Ticketsystem erforderlich."},
+    "badStatusTransition": {"pl": "Niedozwolone przejście statusu zgłoszenia.", "en": "Invalid ticket status transition.", "de": "Ungültiger Ticket-Statusübergang."},
+    "notServerMode": {"pl": "System Zgłoszeń jest dostępny tylko na serwerze centralnym.", "en": "The ticket system is only available on the central server.", "de": "Das Ticketsystem ist nur auf dem zentralen Server verfügbar."},
+    "deptRequired": {"pl": "Wybierz prawidłowy dział zgłoszenia.", "en": "Select a valid ticket department.", "de": "Wählen Sie eine gültige Abteilung für das Ticket."},
+    "badTicketType": {"pl": "Nieprawidłowy typ zgłoszenia.", "en": "Invalid ticket type.", "de": "Ungültiger Tickettyp."},
+    "badPriority": {"pl": "Nieprawidłowy priorytet zgłoszenia.", "en": "Invalid ticket priority.", "de": "Ungültige Ticketpriorität."},
+    "badDueDate": {"pl": "Nieprawidłowy format terminu (YYYY-MM-DD).", "en": "Invalid due date format (YYYY-MM-DD).", "de": "Ungültiges Fristformat (JJJJ-MM-TT)."},
+    "assigneeNotInDept": {"pl": "Wykonawca nie należy do działu zgłoszenia (administrator zgłoszeń może przydzielać dowolnie).", "en": "Assignee does not belong to the ticket department (ticket admin may assign anyone).", "de": "Der Bearbeiter gehört nicht zur Ticket-Abteilung (Ticket-Admin kann beliebig zuweisen)."},
+    "reasonRequired": {"pl": "Podaj powód cofnięcia zgłoszenia do realizacji.", "en": "Provide a reason for returning the ticket to in-progress.", "de": "Geben Sie einen Grund für die Rückführung des Tickets in Bearbeitung an."},
+    "ticketFieldsRequired": {"pl": "Pola 'Tytuł', 'Typ' i 'Dział' są wymagane.", "en": "'Title', 'Type' and 'Department' fields are required.", "de": "Die Felder 'Titel', 'Typ' und 'Abteilung' sind erforderlich."},
+    "deptInUse": {"pl": "Nie można usunąć działu — istnieją zgłoszenia lub użytkownicy przypisani do niego.", "en": "Cannot delete department — tickets or users are assigned to it.", "de": "Abteilung kann nicht gelöscht werden — Tickets oder Benutzer sind ihr zugeordnet."},
+    "deptExists": {"pl": "Dział o kluczu '{v}' już istnieje.", "en": "Department with key '{v}' already exists.", "de": "Abteilung mit Schlüssel '{v}' existiert bereits."},
+    "deptFieldsRequired": {"pl": "Pola 'Klucz' i 'Nazwa' działu są wymagane.", "en": "Department 'Key' and 'Name' fields are required.", "de": "Die Felder 'Schlüssel' und 'Name' der Abteilung sind erforderlich."},
+    "operatorRoleOnly": {"pl": "Administrator zgłoszeń może zakładać wyłącznie konta z rolą 'operator'.", "en": "Ticket admin may only create accounts with the 'operator' role.", "de": "Ticket-Admin darf nur Konten mit der Rolle 'operator' anlegen."},
+    "operatorForbidden": {"pl": "To konto ma dostęp wyłącznie do Systemu Zgłoszeń.", "en": "This account has access only to the ticket system.", "de": "Dieses Konto hat nur Zugriff auf das Ticketsystem."},
+    "ticketConflict": {"pl": "Zgłoszenie zostało w międzyczasie zmienione przez kogoś innego — odśwież i spróbuj ponownie.", "en": "The ticket was modified by someone else — refresh and try again.", "de": "Das Ticket wurde inzwischen von jemand anderem geändert — bitte aktualisieren und erneut versuchen."},
     "docNotFound": {"pl": "Nie znaleziono dokumentu.", "en": "Document not found.", "de": "Dokument nicht gefunden."},
     "noThumb": {"pl": "Brak miniaturki", "en": "No thumbnail", "de": "Keine Miniaturansicht"},
     "fileNotFound": {"pl": "Nie znaleziono pliku.", "en": "File not found.", "de": "Datei nicht gefunden."},
@@ -1005,6 +1024,12 @@ def init_db():
     except Exception as e:
         print(f"[ZUKEN] Błąd inicjalizacji tabel Zuken: {e}")
 
+    # System Zgłoszeń (tickety) — tabele + migracja kolumn users
+    try:
+        tickets_service.init_tickets_tables()
+    except Exception as e:
+        print(f"[TICKETS] Błąd inicjalizacji tabel zgłoszeń: {e}")
+
     # Migracje danych dostarczane z kodem (migrations/*.sql w paczce aktualizacji)
     try:
         _run_migrations()
@@ -1042,6 +1067,12 @@ def index():
 @app.route("/translations.js")
 def translations_js():
     resp = send_from_directory(STATIC_DIR, "translations.js")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+@app.route("/tickets.js")
+def tickets_js():
+    resp = send_from_directory(STATIC_DIR, "tickets.js")
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -1236,6 +1267,54 @@ def api_update_apply():
 
 def _is_server_mode():
     return os.environ.get("RU_SERVER") == "1"
+
+
+# ── System Zgłoszeń: gardy uprawnień ────────────────────────────────────────
+
+def _require_server_mode():
+    """System Zgłoszeń działa wyłącznie na serwerze centralnym."""
+    return _is_server_mode()
+
+
+def _require_ticket_admin(user):
+    return bool(user and user.get("is_ticket_admin"))
+
+
+# Ścieżki dostępne dla roli 'operator' (tylko System Zgłoszeń + konto).
+_OPERATOR_ALLOWED_PREFIXES = (
+    "/api/auth/",
+    "/api/tickets",
+    "/api/ticket-photos",
+    "/api/ticket-documents",
+    "/api/departments",
+    "/api/users/list",
+    "/api/user-settings",
+    "/api/version",
+    "/api/translate",
+)
+
+_OPERATOR_ALLOWED_EXACT = (
+    "/", "/translations.js", "/tickets.js", "/favicon.ico",
+    "/api/version", "/api/selfcheck",
+)
+
+
+@app.before_request
+def _operator_guard():
+    """Rola 'operator' ma dostęp wyłącznie do Systemu Zgłoszeń — whitelist ścieżek."""
+    path = request.path
+    # Zasoby statyczne zawsze dostępne (frontend musi się załadować)
+    if path in _OPERATOR_ALLOWED_EXACT or path.startswith("/static/"):
+        return None
+    if request.method == "GET" and path == "/api/lists":
+        return None
+    user = get_current_user()
+    if not user or user.get("role") != "operator":
+        return None
+    for prefix in _OPERATOR_ALLOWED_PREFIXES:
+        if path.startswith(prefix):
+            return None
+    return jsonify({"error": smsg("operatorForbidden")}), 403
 
 
 def _server_zip_prefix(names):
@@ -1678,7 +1757,7 @@ def auth_login():
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev
+        SELECT id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev, department, is_manager, teams_webhook, is_ticket_admin
         FROM users
         WHERE LOWER(username) = ? ORDER BY id
     """, (username,))
@@ -1720,6 +1799,9 @@ def auth_login():
             "phone": user["phone"] or "",
             "role": user["role"],
             "is_dev": bool(user["is_dev"]),
+            "department": user["department"] or "",
+            "is_manager": bool(user["is_manager"]),
+            "is_ticket_admin": bool(user["is_ticket_admin"]),
             "must_change_password": bool(user["must_change_password"])
         }
     })
@@ -1738,6 +1820,9 @@ def auth_me():
             "phone": user.get("phone") or "",
             "role": user["role"],
             "is_dev": bool(user.get("is_dev", 0)),
+            "department": user.get("department") or "",
+            "is_manager": bool(user.get("is_manager", 0)),
+            "is_ticket_admin": bool(user.get("is_ticket_admin", 0)),
             "must_change_password": bool(user.get("must_change_password", 0))
         }
     })
@@ -1904,7 +1989,7 @@ def get_users():
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-        SELECT id, username, full_name, email, phone, role, is_active, must_change_password, is_dev, created_at
+        SELECT id, username, full_name, email, phone, role, is_active, must_change_password, is_dev, department, is_manager, teams_webhook, is_ticket_admin, created_at
         FROM users
         ORDER BY role ASC, username ASC
     """)
@@ -1931,7 +2016,7 @@ def create_user():
         return jsonify({"error": smsg("userFieldsRequired")}), 400
     if not password or len(password) < 4:
         return jsonify({"error": smsg("pwTooShort")}), 400
-    if role not in ("admin", "technik", "podglad"):
+    if role not in ("admin", "technik", "podglad", "operator"):
         return jsonify({"error": smsg("badRole")}), 400
 
     # is_dev może nadać tylko istniejący deweloper (albo DEV_USERS w config)
@@ -1988,7 +2073,7 @@ def update_user(user_id):
         return jsonify({"error": smsg("fullNameRequired")}), 400
     if not username:
         return jsonify({"error": smsg("loginFieldRequired")}), 400
-    if role not in ("admin", "technik", "podglad"):
+    if role not in ("admin", "technik", "podglad", "operator"):
         return jsonify({"error": smsg("badRole2")}), 400
 
     conn = get_db_connection()
@@ -2017,11 +2102,28 @@ def update_user(user_id):
         conn.close()
         return jsonify({"error": smsg("loginTaken", v=username)}), 409
 
+    # Pola zgłoszeniowe — admin rejestru edytuje przy koncie (bootstrap flagi
+    # is_ticket_admin; operatywnie zarządza nimi admin zgłoszeń w swoim panelu)
+    ticket_fields = ""
+    tf_params = ()
+    if "department" in data:
+        ticket_fields += ", department = ?"
+        tf_params += ((data.get("department") or "").strip(),)
+    if "is_manager" in data:
+        ticket_fields += ", is_manager = ?"
+        tf_params += (1 if data.get("is_manager") else 0,)
+    if "teams_webhook" in data:
+        ticket_fields += ", teams_webhook = ?"
+        tf_params += ((data.get("teams_webhook") or "").strip(),)
+    if "is_ticket_admin" in data:
+        ticket_fields += ", is_ticket_admin = ?"
+        tf_params += (1 if data.get("is_ticket_admin") else 0,)
+
     cursor.execute(f"""
         UPDATE users
-        SET username = ?, full_name = ?, email = ?, phone = ?, role = ?, is_active = ?, must_change_password = ?{is_dev_field}
+        SET username = ?, full_name = ?, email = ?, phone = ?, role = ?, is_active = ?, must_change_password = ?{is_dev_field}{ticket_fields}
         WHERE id = ?
-    """, (username, full_name, email, phone, role, is_active, must_change, *dev_params, user_id))
+    """, (username, full_name, email, phone, role, is_active, must_change, *dev_params, *tf_params, user_id))
     conn.commit()
     conn.close()
 
@@ -3656,6 +3758,572 @@ def delete_document(doc_id):
     conn.close()
     return jsonify({"status": "ok"})
 
+
+
+# ═══════════════════════════════════════════════════════════════════
+# SYSTEM ZGŁOSZEŃ (TICKETY ECR/ECN) — tylko serwer centralny
+# ═══════════════════════════════════════════════════════════════════
+
+def _tickets_forbidden_resp():
+    return jsonify({"error": smsg("ticketForbidden")}), 403
+
+def _not_server_resp():
+    return jsonify({"error": smsg("notServerMode")}), 403
+
+@app.route("/api/tickets/meta", methods=["GET"])
+def api_tickets_meta():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    lang = _app_lang()
+    types = []
+    for tp in tickets_service.get_ticket_types():
+        types.append({"key": tp["key"], "label": tp.get(lang) or tp.get("pl") or tp["key"]})
+    depts = [tickets_service.dept_public(d) for d in tickets_service.list_departments(active_only=True)]
+    return jsonify({
+        "types": types,
+        "priorities": list(tickets_service.PRIORITIES),
+        "statuses": list(tickets_service.STATUSES),
+        "departments": depts,
+        "badges": tickets_service.badge_counts(user),
+    })
+
+@app.route("/api/tickets/projects", methods=["GET"])
+def api_tickets_projects():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    return jsonify({"projects": tickets_service.list_project_codes()})
+
+@app.route("/api/tickets", methods=["GET"])
+def api_tickets_list():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    a = request.args
+    status = a.get("status") or None
+    if status and "," in status:
+        status = [s for s in status.split(",") if s]
+    mine = a.get("mine")
+    assignee = a.get("assignee_id") or None
+    watcher = a.get("watcher_id") or None
+    created_by = a.get("created_by") or None
+    if mine == "assignee":
+        assignee = user["id"]
+    elif mine == "watcher":
+        watcher = user["id"]
+    elif mine == "created":
+        created_by = user["id"]
+    rows = tickets_service.list_tickets(
+        status=status,
+        department=a.get("department") or None,
+        type_key=a.get("type") or None,
+        priority=a.get("priority") or None,
+        assignee_id=assignee,
+        watcher_id=watcher,
+        created_by=created_by,
+        project_ps=a.get("project_ps") or None,
+        record_id=a.get("record_id") or None,
+        q=a.get("q") or None,
+        due_from=a.get("due_from") or None,
+        due_to=a.get("due_to") or None,
+        overdue=a.get("overdue") in ("1", "true"),
+        summary=a.get("summary") in ("1", "true"),
+    )
+    return jsonify({"tickets": rows})
+
+@app.route("/api/tickets", methods=["POST"])
+def api_tickets_create():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    data = request.get_json() or {}
+    title = (data.get("title") or "").strip()
+    type_key = (data.get("type") or "").strip()
+    department = (data.get("department") or "").strip()
+    if not title or not type_key or not department:
+        return jsonify({"error": smsg("ticketFieldsRequired")}), 400
+    try:
+        tk = tickets_service.create_ticket(
+            user, title=title, type_key=type_key, department=department,
+            description=(data.get("description") or "").strip(),
+            project_ps=(data.get("project_ps") or "").strip(),
+            record_id=(data.get("record_id") or "").strip())
+    except ValueError as e:
+        return jsonify({"error": smsg(str(e))}), 400
+    return jsonify({"status": "success", "ticket": tk}), 201
+
+@app.route("/api/tickets/<ticket_id>", methods=["GET"])
+def api_tickets_get(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    tk = tickets_service.ticket_detail(ticket_id, user)
+    if not tk:
+        return jsonify({"error": smsg("notFound")}), 404
+    return jsonify({"ticket": tk})
+
+@app.route("/api/tickets/<ticket_id>", methods=["PUT"])
+def api_tickets_update(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    tk = tickets_service.get_ticket(ticket_id)
+    if not tk:
+        return jsonify({"error": smsg("notFound")}), 404
+    if not tickets_service.can_edit_ticket(user, tk):
+        return _tickets_forbidden_resp()
+    data = request.get_json() or {}
+    fields = {k: (data.get(k) or "").strip() if isinstance(data.get(k), str) else data.get(k)
+              for k in ("title", "description", "type", "department", "project_ps", "record_id")
+              if k in data}
+    # walidacja typu/działu przy zmianie
+    if "type" in fields and fields["type"] not in tickets_service.get_type_keys():
+        return jsonify({"error": smsg("badTicketType")}), 400
+    if "department" in fields:
+        dept = tickets_service.get_department(fields["department"])
+        if not dept or not dept["is_active"]:
+            return jsonify({"error": smsg("deptRequired")}), 400
+        # zmiana działu — tylko ticket admin może przenosić między działami
+        if fields["department"] != tk["department"] and not tickets_service.is_ticket_admin(user):
+            return _tickets_forbidden_resp()
+    if not fields.get("title", tk["title"]):
+        return jsonify({"error": smsg("ticketFieldsRequired")}), 400
+    result = tickets_service.update_ticket(
+        user, ticket_id, fields, expected_updated_at=data.get("updated_at") or None)
+    if isinstance(result, tuple) and result and result[0] == "conflict":
+        return jsonify({"error": smsg("ticketConflict"), "conflict": True}), 409
+    return jsonify({"status": "success", "ticket": result})
+
+@app.route("/api/tickets/<ticket_id>", methods=["DELETE"])
+def api_tickets_delete(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    # Kasowanie ticketów — WYŁĄCZNIE admin Systemu Zgłoszeń (nie admin rejestru!)
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    if not tickets_service.get_ticket(ticket_id):
+        return jsonify({"error": smsg("notFound")}), 404
+    tickets_service.delete_ticket(ticket_id)
+    return jsonify({"status": "ok"})
+
+@app.route("/api/tickets/<ticket_id>/status", methods=["PATCH"])
+def api_tickets_status(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    data = request.get_json() or {}
+    target = (data.get("status") or "").strip()
+    if target not in tickets_service.STATUSES:
+        return jsonify({"error": smsg("badStatusTransition")}), 400
+    tk, err = tickets_service.set_status(
+        user, ticket_id, target, reason=(data.get("reason") or "").strip())
+    if err:
+        code = 404 if err == "notFound" else 403 if err == "ticketForbidden" else 400
+        return jsonify({"error": smsg(err)}), code
+    return jsonify({"status": "success", "ticket": tk})
+
+@app.route("/api/tickets/<ticket_id>/assign", methods=["PATCH"])
+def api_tickets_assign(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    data = request.get_json() or {}
+    tk, err = tickets_service.assign_ticket(
+        user, ticket_id,
+        assignee_id=data["assignee_id"] if "assignee_id" in data else None,
+        due_date=data["due_date"] if "due_date" in data else None,
+        priority=data["priority"] if "priority" in data else None)
+    if err:
+        code = 404 if err == "notFound" else 403 if err == "ticketForbidden" else 400
+        return jsonify({"error": smsg(err)}), code
+    return jsonify({"status": "success", "ticket": tk})
+
+@app.route("/api/tickets/<ticket_id>/watch", methods=["POST"])
+def api_tickets_watch(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not tickets_service.get_ticket(ticket_id):
+        return jsonify({"error": smsg("notFound")}), 404
+    watching = tickets_service.toggle_watcher(user, ticket_id)
+    return jsonify({"status": "ok", "watching": watching})
+
+@app.route("/api/tickets/<ticket_id>/comments", methods=["GET"])
+def api_tickets_comments_list(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    return jsonify({"comments": tickets_service.get_comments(ticket_id)})
+
+@app.route("/api/tickets/<ticket_id>/comments", methods=["POST"])
+def api_tickets_comments_add(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    data = request.get_json() or {}
+    body = (data.get("body") or "").strip()
+    if not body:
+        return jsonify({"error": smsg("fieldRequired", v="body")}), 400
+    if not tickets_service.get_ticket(ticket_id):
+        return jsonify({"error": smsg("notFound")}), 404
+    cid = tickets_service.add_comment(user, ticket_id, body)
+    return jsonify({"status": "ok", "id": cid}), 201
+
+@app.route("/api/tickets/comments/<comment_id>", methods=["DELETE"])
+def api_tickets_comment_delete(comment_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    res = tickets_service.delete_comment(user, comment_id)
+    if res == "not_found":
+        return jsonify({"error": smsg("notFound")}), 404
+    if res == "forbidden":
+        return _tickets_forbidden_resp()
+    return jsonify({"status": "ok"})
+
+# ── Załączniki ticketów (zdjęcia + dokumenty) ──────────────────────────────
+
+@app.route("/api/tickets/<ticket_id>/photos", methods=["POST"])
+def api_tickets_photo_add(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not tickets_service.get_ticket(ticket_id):
+        return jsonify({"error": smsg("notFound")}), 404
+    data = request.get_json() or {}
+    photo_id = str(_uuid.uuid4())
+    raw = base64.b64decode(data.get("data", ""))
+    img_data = optimize_image_bytes(raw)
+    conn = get_db_connection()
+    conn.execute(
+        "INSERT INTO ticket_photos (id, ticket_id, filename, data, created) VALUES (?,?,?,?,?)",
+        (photo_id, ticket_id, data.get("filename", "foto.jpg"),
+         img_data, _dt.now().isoformat(timespec="seconds")))
+    conn.commit()
+    conn.close()
+    return jsonify({"id": photo_id}), 201
+
+@app.route("/api/ticket-photos/<photo_id>", methods=["GET"])
+def api_ticket_photo_get(photo_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute("SELECT filename, data FROM ticket_photos WHERE id=?", (photo_id,)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"error": smsg("notFound")}), 404
+    return jsonify({"filename": row["filename"],
+                    "data": base64.b64encode(row["data"]).decode()})
+
+@app.route("/api/ticket-photos/<photo_id>", methods=["DELETE"])
+def api_ticket_photo_delete(photo_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute("SELECT ticket_id FROM ticket_photos WHERE id=?", (photo_id,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": smsg("notFound")}), 404
+    tk = tickets_service.get_ticket(row["ticket_id"])
+    if not (tk and tickets_service.can_edit_ticket(user, tk)):
+        conn.close()
+        return _tickets_forbidden_resp()
+    conn.execute("DELETE FROM ticket_photos WHERE id=?", (photo_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "ok"})
+
+@app.route("/api/tickets/<ticket_id>/documents", methods=["POST"])
+def api_tickets_doc_add(ticket_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not tickets_service.get_ticket(ticket_id):
+        return jsonify({"error": smsg("notFound")}), 404
+    data = request.get_json() or {}
+    doc_id = str(_uuid.uuid4())
+    raw = base64.b64decode(data.get("data", ""))
+    conn = get_db_connection()
+    conn.execute(
+        "INSERT INTO ticket_documents (id, ticket_id, filename, filesize, data, created) VALUES (?,?,?,?,?,?)",
+        (doc_id, ticket_id, data.get("filename", "dokument"),
+         len(raw), raw, _dt.now().isoformat(timespec="seconds")))
+    conn.commit()
+    conn.close()
+    return jsonify({"id": doc_id, "filesize": len(raw)}), 201
+
+@app.route("/api/ticket-documents/<doc_id>", methods=["GET"])
+def api_ticket_doc_get(doc_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT filename, data FROM ticket_documents WHERE id=?", (doc_id,)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"error": smsg("notFound")}), 404
+    return jsonify({"filename": row["filename"],
+                    "data": base64.b64encode(row["data"]).decode()})
+
+@app.route("/api/ticket-documents/<doc_id>/raw", methods=["GET"])
+def api_ticket_doc_raw(doc_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute(
+        "SELECT filename, data FROM ticket_documents WHERE id=?", (doc_id,)).fetchone()
+    conn.close()
+    if not row:
+        return smsg("notFound"), 404
+    fn = row["filename"]
+    mimetype = "application/pdf" if fn.lower().endswith(".pdf") else "application/octet-stream"
+    resp = Response(row["data"], mimetype=mimetype)
+    resp.headers["Content-Disposition"] = f'inline; filename="{fn}"'
+    return resp
+
+@app.route("/api/ticket-documents/<doc_id>", methods=["DELETE"])
+def api_ticket_doc_delete(doc_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    conn = get_db_connection()
+    row = conn.execute("SELECT ticket_id FROM ticket_documents WHERE id=?", (doc_id,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": smsg("notFound")}), 404
+    tk = tickets_service.get_ticket(row["ticket_id"])
+    if not (tk and tickets_service.can_edit_ticket(user, tk)):
+        conn.close()
+        return _tickets_forbidden_resp()
+    conn.execute("DELETE FROM ticket_documents WHERE id=?", (doc_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "ok"})
+
+# ── Działy (administracja — ticket_admin) ──────────────────────────────────
+
+@app.route("/api/departments", methods=["GET"])
+def api_departments_list():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    include_inactive = _require_ticket_admin(user) and request.args.get("all") in ("1", "true")
+    depts = tickets_service.list_departments(active_only=not include_inactive)
+    if not _require_ticket_admin(user):
+        depts = [tickets_service.dept_public(d) for d in depts]
+    return jsonify({"departments": depts})
+
+@app.route("/api/departments", methods=["POST"])
+def api_departments_create():
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    key = (data.get("key") or "").strip().lower()
+    name = (data.get("name") or "").strip()
+    if not key or not name:
+        return jsonify({"error": smsg("deptFieldsRequired")}), 400
+    if not re.match(r"^[a-z0-9_]+$", key):
+        return jsonify({"error": smsg("deptFieldsRequired")}), 400
+    if tickets_service.get_department(key):
+        return jsonify({"error": smsg("deptExists", v=key)}), 409
+    did = tickets_service.create_department(
+        key, name, color=(data.get("color") or "").strip() or "#2563eb",
+        webhook_url=(data.get("webhook_url") or "").strip(),
+        notify_new=1 if data.get("notify_new") else 0)
+    return jsonify({"status": "ok", "id": did}), 201
+
+@app.route("/api/departments/<dept_id>", methods=["PUT"])
+def api_departments_update(dept_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    fields = {}
+    for k in ("name", "color", "webhook_url"):
+        if k in data:
+            fields[k] = (data.get(k) or "").strip()
+    for k in ("notify_new", "is_active"):
+        if k in data:
+            fields[k] = 1 if data.get(k) else 0
+    if not tickets_service.update_department(dept_id, **fields):
+        return jsonify({"error": smsg("notFound")}), 404
+    return jsonify({"status": "ok"})
+
+@app.route("/api/departments/<dept_id>", methods=["DELETE"])
+def api_departments_delete(dept_id):
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    res = tickets_service.delete_department(dept_id)
+    if res == "not_found":
+        return jsonify({"error": smsg("notFound")}), 404
+    if res == "in_use":
+        return jsonify({"error": smsg("deptInUse")}), 409
+    return jsonify({"status": "ok"})
+
+# ── Administracja zgłoszeń: pola zgłoszeniowe użytkowników + konta operatorów ─
+
+@app.route("/api/tickets/users", methods=["GET"])
+def api_tickets_users_list():
+    """Lista użytkowników z polami zgłoszeniowymi — dla panelu admina zgłoszeń."""
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    conn = get_db_connection()
+    rows = conn.execute("""
+        SELECT id, username, full_name, email, role, is_active, department, is_manager, teams_webhook, is_ticket_admin
+        FROM users ORDER BY full_name ASC, username ASC
+    """).fetchall()
+    conn.close()
+    # webhook jest poufny — zwracamy tylko informację czy jest ustawiony
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["has_webhook"] = bool(d.get("teams_webhook"))
+        d.pop("teams_webhook", None)
+        out.append(d)
+    return jsonify({"users": out})
+
+@app.route("/api/tickets/users/<user_id>", methods=["PATCH"])
+def api_tickets_user_patch(user_id):
+    """Edycja WYŁĄCZNIE pól zgłoszeniowych użytkownika (admin zgłoszeń)."""
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    sets, params = [], []
+    if "department" in data:
+        dept_key = (data.get("department") or "").strip()
+        if dept_key and not tickets_service.get_department(dept_key):
+            return jsonify({"error": smsg("deptRequired")}), 400
+        sets.append("department = ?")
+        params.append(dept_key)
+    if "is_manager" in data:
+        sets.append("is_manager = ?")
+        params.append(1 if data.get("is_manager") else 0)
+    if "teams_webhook" in data:
+        sets.append("teams_webhook = ?")
+        params.append((data.get("teams_webhook") or "").strip())
+    if "is_ticket_admin" in data:
+        # zabezpieczenie: nie odbieraj sobie flagi jako ostatnia deska ratunku
+        if user["id"] == user_id and not data.get("is_ticket_admin"):
+            return jsonify({"error": smsg("cantSelfDemote")}), 400
+        sets.append("is_ticket_admin = ?")
+        params.append(1 if data.get("is_ticket_admin") else 0)
+    if not sets:
+        return jsonify({"error": smsg("fieldRequired", v="fields")}), 400
+    params.append(user_id)
+    conn = get_db_connection()
+    conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "ok"})
+
+@app.route("/api/tickets/operators", methods=["POST"])
+def api_tickets_operator_create():
+    """Zakładanie kont operatorów (rola wymuszona) przez admina zgłoszeń."""
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    if not _require_ticket_admin(user):
+        return jsonify({"error": smsg("ticketAdminRequired")}), 403
+    data = request.get_json() or {}
+    if (data.get("role") or "operator") != "operator":
+        return jsonify({"error": smsg("operatorRoleOnly")}), 403
+    username = (data.get("username") or "").strip().lower()
+    full_name = (data.get("full_name") or "").strip()
+    email = (data.get("email") or "").strip()
+    password = data.get("password", "")
+    if not username or not full_name:
+        return jsonify({"error": smsg("userFieldsRequired")}), 400
+    if not password or len(password) < 4:
+        return jsonify({"error": smsg("pwTooShort")}), 400
+    new_id = str(_uuid.uuid4())
+    pw_hash, salt = hash_password(password)
+    conn = get_db_connection()
+    try:
+        conn.execute("""
+            INSERT INTO users (id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, '', 'operator', 1, 1, 0, ?)
+        """, (new_id, username, pw_hash, salt, full_name, email,
+              _dt.now().isoformat(timespec="seconds")))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        return jsonify({"error": smsg("userExists", v=username)}), 409
+    conn.close()
+    return jsonify({"status": "ok", "id": new_id}), 201
 
 
 # ═══════════════════════════════════════════════════════════════════
