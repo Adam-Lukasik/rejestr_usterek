@@ -6,3 +6,5 @@ pypdfium2>=5.0.0
 waitress>=3.0.0
 extract-msg==0.56.1
 pypdf==6.17.0
+psycopg[binary]==3.3.9
+psycopg-pool==3.3.3

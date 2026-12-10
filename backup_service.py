@@ -21,6 +21,8 @@ import zipfile
 import platform
 import tempfile
 import time
+import subprocess
+import db_layer
 from datetime import datetime as _dt
 from pathlib import Path
 
@@ -76,6 +78,35 @@ def _connect(path):
     return conn
 
 
+def _pg_mode():
+    return db_layer.is_pg()
+
+
+def _ext():
+    return ".pgdump" if _pg_mode() else ".db"
+
+
+def _pg_tool(name):
+    """Sciezka do narzedzia PostgreSQL (pg_dump/pg_restore): RU_PG_BIN, PATH, pgdev/pgsql/bin."""
+    exe = name + (".exe" if os.name == "nt" else "")
+    cands = []
+    if os.environ.get("RU_PG_BIN"):
+        cands.append(os.path.join(os.environ["RU_PG_BIN"], exe))
+    w = shutil.which(name)
+    if w:
+        cands.append(w)
+    cands.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pgdev", "pgsql", "bin", exe))
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    raise RuntimeError("Brak narzedzia %s (ustaw RU_PG_BIN lub dodaj PostgreSQL do PATH)" % name)
+
+
+def _main_conn():
+    """Polaczenie z baza glowna aplikacji (SQLite lub PostgreSQL)."""
+    return db_layer.connect(DB_PATH)
+
+
 def _tables(conn, schema="main"):
     return {r[0] for r in conn.execute(
         f"SELECT name FROM {schema}.sqlite_master WHERE type='table'")}
@@ -93,8 +124,13 @@ def quick_check_db(path):
     """Sprawdza, czy plik jest poprawną bazą aplikacji. Zwraca (ok, komunikat)."""
     try:
         with open(path, "rb") as f:
-            if f.read(16) != b"SQLite format 3\x00":
-                return False, "not_sqlite"
+            head = f.read(16)
+        if head[:5] == b"PGDMP":
+            return (True, "") if _pg_mode() else (False, "pg_dump_on_sqlite_engine")
+        if _pg_mode():
+            return False, "sqlite_snapshot_on_pg_engine"
+        if head != b"SQLite format 3\x00":
+            return False, "not_sqlite"
         conn = sqlite3.connect(path)
         row = conn.execute("PRAGMA quick_check(1)").fetchone()
         tables = {r[0] for r in conn.execute(
@@ -112,6 +148,13 @@ def quick_check_db(path):
 def snapshot_db(dest_path):
     """Spójna kopia rejestr_usterek.db przez SQLite Backup API (online, WAL-safe)."""
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+    if _pg_mode():
+        r = subprocess.run([_pg_tool("pg_dump"), "--format=custom", "--no-owner",
+                            "--file", dest_path, db_layer.DATABASE_URL],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("pg_dump: " + (r.stderr or "").strip()[-400:])
+        return dest_path
     src = sqlite3.connect(DB_PATH)
     dst = sqlite3.connect(dest_path)
     try:
@@ -124,7 +167,7 @@ def snapshot_db(dest_path):
 
 def snapshot_into_backup_dir():
     """Ręczny snapshot .db do katalogu backupów."""
-    dest = os.path.join(BACKUP_DIR, f"snapshot_{_stamp()}.db")
+    dest = os.path.join(BACKUP_DIR, f"snapshot_{_stamp()}{_ext()}")
     return snapshot_db(dest)
 
 
@@ -137,7 +180,7 @@ def auto_backup_if_due():
     if not AUTO_BACKUP_ENABLED:
         return None
     auto_dir = os.path.join(BACKUP_DIR, "auto")
-    dest = os.path.join(auto_dir, f"rejestr_usterek_{_stamp()}.db")
+    dest = os.path.join(auto_dir, f"rejestr_usterek_{_stamp()}{_ext()}")
     try:
         snapshot_db(dest)
         _rotate_auto(auto_dir)
@@ -151,7 +194,7 @@ def auto_backup_if_due():
 def _rotate_auto(auto_dir):
     try:
         files = sorted(
-            Path(auto_dir).glob("rejestr_usterek_*.db"),
+            Path(auto_dir).glob("rejestr_usterek_*" + _ext()),
             key=lambda p: p.stat().st_mtime)
         while len(files) > AUTO_BACKUP_KEEP:
             files.pop(0).unlink(missing_ok=True)
@@ -166,7 +209,7 @@ def list_backups():
     if not bdir.is_dir():
         return out
     for p in bdir.rglob("*"):
-        if not p.is_file() or p.suffix.lower() not in (".db", ".zip"):
+        if not p.is_file() or p.suffix.lower() not in (".db", ".zip", ".pgdump"):
             continue
         rel = str(p.relative_to(bdir)).replace("\\", "/")
         if p.parent.name == "auto":
@@ -211,7 +254,7 @@ def _kb_files():
 
 def _get_sync_state():
     try:
-        conn = _connect(DB_PATH)
+        conn = _main_conn()
         row = conn.execute(
             "SELECT value FROM lists WHERE key='sync_meta'").fetchone()
         conn.close()
@@ -223,7 +266,7 @@ def _get_sync_state():
 def _set_sync_state(**kw):
     st = _get_sync_state()
     st.update(kw)
-    conn = _connect(DB_PATH)
+    conn = _main_conn()
     conn.execute(
         "INSERT OR REPLACE INTO lists (key, value) VALUES ('sync_meta', ?)",
         (json.dumps(st),))
@@ -247,10 +290,10 @@ def create_backup_package(kb_mode="none", kind="backup"):
 
     tmpdir = tempfile.mkdtemp(prefix="ru_pkg_")
     try:
-        tmp_db = os.path.join(tmpdir, "rejestr_usterek.db")
+        tmp_db = os.path.join(tmpdir, "rejestr_usterek" + _ext())
         snapshot_db(tmp_db)
 
-        conn = _connect(tmp_db)
+        conn = _main_conn() if _pg_mode() else _connect(tmp_db)
         counts = {}
         for t in ("records", "solutions", "photos", "documents",
                   "solution_photos", "solution_documents", "users"):
@@ -279,6 +322,7 @@ def create_backup_package(kb_mode="none", kind="backup"):
             "app": APP_ID,
             "format": PACKAGE_FORMAT,
             "kind": kind,
+            "engine": "postgres" if _pg_mode() else "sqlite",
             "created": _now_iso(),
             "machine": platform.node(),
             "db_size": os.path.getsize(tmp_db),
@@ -291,7 +335,7 @@ def create_backup_package(kb_mode="none", kind="backup"):
 
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED,
                              compresslevel=6, allowZip64=True) as z:
-            z.write(tmp_db, "rejestr_usterek.db")
+            z.write(tmp_db, "rejestr_usterek" + _ext())
             z.writestr("manifest.json",
                        json.dumps(manifest, ensure_ascii=False, indent=1))
             for rel, ap, _, _ in included:
@@ -361,6 +405,8 @@ def import_package(zip_path):
 
     Zwraca raport: {status, added, updated, conflicts, kb, reindex, ...}.
     """
+    if _pg_mode():
+        return {"status": "error", "error": "merge_pg_not_supported"}
     if not zipfile.is_zipfile(zip_path):
         # Surowy plik .db z drugiego komputera — tylko scalanie bazy
         return merge_database(zip_path)
@@ -372,7 +418,7 @@ def import_package(zip_path):
         manifest = {}
         with zipfile.ZipFile(zip_path) as z:
             names = z.namelist()
-            db_name = next((n for n in names if n.lower().endswith(".db")), None)
+            db_name = next((n for n in names if n.lower().endswith((".db", ".pgdump"))), None)
             if not db_name:
                 return {"status": "error", "error": "no_db_in_package"}
             z.extract(db_name, tmpdir)
@@ -418,6 +464,8 @@ def merge_database(src_path):
     usunięcia propagowane przez sync_tombstones. Przed scaleniem robiony
     jest snapshot bezpieczeństwa backups/pre_merge_*.db.
     """
+    if _pg_mode():
+        return {"status": "error", "error": "merge_pg_not_supported"}
     ok, err = quick_check_db(src_path)
     if not ok:
         return {"status": "error", "error": err}
@@ -720,11 +768,20 @@ def restore_from_db(src_db_path):
     if not ok:
         return {"status": "error", "error": err}
     os.makedirs(BACKUP_DIR, exist_ok=True)
-    pre = os.path.join(BACKUP_DIR, f"pre_restore_{_stamp()}.db")
+    pre = os.path.join(BACKUP_DIR, f"pre_restore_{_stamp()}{_ext()}")
     try:
         snapshot_db(pre)
     except Exception:
         pre = ""
+    if _pg_mode():
+        db_layer.close_pool()
+        r = subprocess.run([_pg_tool("pg_restore"), "--clean", "--if-exists", "--no-owner",
+                            "--dbname", db_layer.DATABASE_URL, src_db_path],
+                           capture_output=True, text=True)
+        if r.returncode:
+            return {"status": "error", "error": "pg_restore: " + (r.stderr or "").strip()[-400:]}
+        return {"status": "ok", "pre_backup": os.path.basename(pre) if pre else "",
+                "requires_reload": True}
     src = sqlite3.connect(src_db_path)
     dst = sqlite3.connect(DB_PATH)
     try:
@@ -752,7 +809,7 @@ def restore_from_package(path, include_kb=True):
         src_db = None
         with zipfile.ZipFile(path) as z:
             names = z.namelist()
-            db_name = next((n for n in names if n.lower().endswith(".db")), None)
+            db_name = next((n for n in names if n.lower().endswith((".db", ".pgdump"))), None)
             if not db_name:
                 return {"status": "error", "error": "no_db_in_package"}
             z.extract(db_name, tmpdir)

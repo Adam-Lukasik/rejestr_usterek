@@ -22,6 +22,7 @@ import time
 from datetime import datetime as _dt, timedelta as _td
 from functools import wraps
 from flask import Flask, send_from_directory, request, jsonify, Response
+import db_layer
 import zuken_service
 import backup_service
 import schema_audit
@@ -209,14 +210,12 @@ if not os.path.isabs(DB_PATH):
     DB_PATH = os.path.join(DATA_DIR, DB_PATH)
 
 # Konfiguracja modułu kopii zapasowych i serwisu Zuken (ścieżki z config.json)
+db_layer.configure(CFG)
 backup_service.configure(DB_PATH, CFG, DATA_DIR)
 zuken_service.configure(DB_PATH, DATA_DIR)
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    return conn
+    return db_layer.connect(DB_PATH, wal=True)
 
 def checkpoint_wal(conn=None):
     """Wymusza natychmiastowe przepisanie zmian z pliku WAL do pliku rejestr_usterek.db."""

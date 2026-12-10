@@ -18,11 +18,11 @@ OUT = ROOT / "build" / "server"
 PACK = OUT / "rejestr_usterek_serwer"
 
 CODE_FILES = [
-    "app.py", "zuken_service.py", "backup_service.py", "schema_audit.py", "server_main.py",
+    "app.py", "zuken_service.py", "backup_service.py", "schema_audit.py", "db_layer.py", "server_main.py",
     "rejestr_usterek.html", "translations.js",
 ]
 DOCKER_FILES = [
-    "Dockerfile", "docker-compose.yml", "requirements-server.txt",
+    "Dockerfile", "docker-compose.yml", "docker-compose.pg.yml", "requirements-server.txt",
     "config.docker.json", "INSTRUKCJA_DLA_IT.txt", ".dockerignore",
 ]
 

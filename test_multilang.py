@@ -117,8 +117,7 @@ H = {"Authorization": f"Bearer {tok}", "X-App-Lang": "pl"}
 
 # Rekord z brakiem _de i _en (czyścimy kolumny ręcznie)
 A.translate_text = fake_translate
-import sqlite3 as _sq
-c = _sq.connect(A.DB_PATH)
+c = A.get_db_connection()
 c.execute("UPDATE records SET opisProblem_en='', opisProblem_de='' WHERE id='r1'")
 c.execute("UPDATE solutions SET tytul_en='', tytul_de='' WHERE id=?", (sol_id,))
 c.commit(); c.close()
@@ -135,7 +134,7 @@ for _ in range(60):
 check("batch finished", not s["is_running"], str(s))
 check("batch counts", s["translated"] >= 4, str(s))
 
-c = _sq.connect(A.DB_PATH)
+c = A.get_db_connection()
 row = c.execute("SELECT opisProblem_en, opisProblem_de FROM records WHERE id='r1'").fetchone()
 srow = c.execute("SELECT tytul_en, tytul_de FROM solutions WHERE id=?", (sol_id,)).fetchone()
 c.close()
@@ -152,6 +151,11 @@ for _ in range(60):
 check("batch idempotent", s["total"] == 0, str(s))
 
 # 12. Migracja starej bazy: tabela bez _de -> ALTER dodaje kolumny
+import db_layer as _dbl
+if _dbl.is_pg():
+    print("SKIP migracja starej bazy (test pliku SQLite)")
+    print("\nALL OK" if ok else "\nSOME FAILURES")
+    sys.exit(0 if ok else 1)
 import sqlite3
 db2 = os.path.join(tmp, "old.db")
 c = sqlite3.connect(db2)

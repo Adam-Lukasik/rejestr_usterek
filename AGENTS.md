@@ -202,6 +202,13 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
 
 ## Konwencje kodu
 
+- **NIGDY `> nul` / `2> nul` w bashu (Git Bash).** Tworzy realny plik `nul` w
+  katalogu projektu (zarezerwowana nazwa Windows) i psuje rozszerzenie „Python
+  Environments” (`glob expansion failed ... os error 1` → komunikat „Default
+  interpreter path could not be resolved”, incydent 7.12). W bashu używać
+  `/dev/null`, w PowerShellu `$null`; `>nul` wolno tylko w plikach `.bat`.
+  Usunięcie: `[System.IO.File]::Delete('\\?\C:\...\nul')` w PowerShellu.
+
 - Backend: Flask, proste funkcje `api_*`, odpowiedzi `jsonify`, komunikaty przez
   `smsg()` (i18n). DB przez `sqlite3` + `Row`.
 - Frontend: vanilla JS w jednym HTML-u, `t()` dla i18n, `escapeHtml()`,
@@ -609,6 +616,45 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   (plaski układ dla Dockerfile, ~360 KB; VERSION brany regexem z app.py).
 - Klienci: przeglądarka `http://serwer:5050` lub portable exe z `"server_url"` w
   `desktop_config.json` — wtedy klient jest thin-clientem (bez lokalnej bazy).
+
+## PostgreSQL (dual-backend, gałąź feature/postgres)
+
+- Silnik: `RU_DB_ENGINE` (sqlite domyślnie | postgres) albo `DB_ENGINE` w config.json;
+  adres `RU_DATABASE_URL` / `DATABASE_URL` (secrets.json). Notebook/standalone = SQLite jak dotąd,
+  serwer = PostgreSQL. Sterownik (`psycopg`, `psycopg-pool`) tylko w `requirements-server.txt`
+  (import leniwy — exe/Nuitka bez PG działa).
+- `db_layer.py` — jedyny punkt połączeń z bazą główną (`db_layer.connect`; używają `app.get_db_connection`,
+  `zuken_service.get_db`, `backup_service._main_conn`). Pliki SQLite kopii/paczek zawsze przez
+  `db_layer.connect_sqlite`. Dla PG wrapper emuluje API sqlite3 (execute/cursor/fetch*/Row z dostępem po nazwie
+  bez wielkości liter/lastrowid/rowcount) i **tłumaczy SQL**: `?`->`%s`, `INSERT OR REPLACE/IGNORE`->ON CONFLICT
+  (cel = klucz główny z katalogu), `datetime('now')`, `GLOB`, `json_extract`, `IFNULL`/`INSTR`, `LIKE`->`ILIKE`,
+  `COLLATE NOCASE` (kolacja ICU `nocase` tworzona przy starcie puli), `PRAGMA` (emulacja `table_info`, reszta no-op),
+  DDL (AUTOINCREMENT->IDENTITY, BLOB->BYTEA, REAL->DOUBLE PRECISION, INTEGER->BIGINT, usuwanie FOREIGN KEY —
+  FK w SQLite są wyłączone i kasowanie dzieci jest jawne), cytowanie 6 kolumn camelCase w `records`
+  (`MIXED_CASE_COLUMNS`), `RETURNING id` dla `lastrowid`. Parametry int/float/bool są wysyłane jako
+  „unknown” (jak afinicja SQLite: int do kolumny TEXT działa). Błędy psycopg mapowane na
+  `sqlite3.OperationalError/IntegrityError` (kod łapie je jak dotąd). SAVEPOINT tylko dla zapisów/DDL
+  (`RU_PG_SAVEPOINTS=all` także dla SELECT, `0` = wyłączone). `RU_DB_DEBUG=1` drukuje każdy błąd SQL
+  (także połknięty przez try/except).
+- **Zasady pisania SQL (obie bazy):** kolumny po aliasie wyłącznie w podzapytaniu (PG nie pozwala
+  `ORDER BY (alias >= 1)`), `SELECT DISTINCT` + `ORDER BY` wyrażenie spoza listy -> podzapytanie,
+  `ON CONFLICT ... SET count = tabela.count + 1` (nie samo `count`), zawsze `ORDER BY` z unikalnym
+  rozstrzygnięciem remisów (`, id`) tam, gdzie liczy się „pierwszy wygrywa” (rewizje projektów mają
+  zduplikowane dane); bez `rowid`, `sqlite_master`, parametrów nazwanych `:x`; wielkie literały jako typy
+  niezmienne (czasy jako TEXT ISO).
+- Backup/restore PG: `pg_dump`/`pg_restore` (format custom, pliki `.pgdump`; narzędzia z `RU_PG_BIN`, PATH
+  lub `pgdev/pgsql/bin`); paczki ZIP mają `manifest.engine`. **Scalanie baz (`merge_database`, sync) działa
+  tylko SQLite<->SQLite** — w PG zwraca `merge_pg_not_supported` do czasu synchronizacji przyrostowej przez API.
+- Dev lokalnie (bez Dockera): przenośne PG w `pgdev/pgsql` (gitignored; EDB zip), klaster `pgdev/data`,
+  start: `postgres.exe -D pgdev\data -p 5433`, baza testowa `rejestr_test` (`--locale=C`, UTF8),
+  zmienne: `pgdev/pgenv.sh`. Baza PG powinna mieć kolację `C` (porządek jak BINARY w SQLite).
+- Narzędzia: `tools/migrate_sqlite_to_pg.py --src <db> --dst <url> --reset` (COPY + korekty typów + weryfikacja
+  + ANALYZE), `tools/diff_engines.py --pg <url>` (te same żądania HTTP + scenariusz zapisów na SQLite vs PG,
+  raport różnic i czasów, błędy SQL), `tools/load_test.py` (równoległe klienty HTTP).
+  Znane różnice: remisy w niedeterministycznych zapytaniach (inna wybrana rewizja przy zduplikowanych
+  danych, kolejność wierszy przy równych kluczach) — raportowane jako DIFF/ORDER w różnicówce.
+- Docker PG: `docker/docker-compose.pg.yml` (postgres:15 + aplikacja, `POSTGRES_PASSWORD` w `.env`);
+  obraz aplikacji ma `postgresql-client` (zgodny z serwerem 15).
 
 ## Weryfikacja
 

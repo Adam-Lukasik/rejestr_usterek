@@ -10,6 +10,7 @@ import io
 import csv
 import json
 import sqlite3
+import db_layer
 import zipfile
 import shutil
 import urllib.parse
@@ -370,9 +371,7 @@ DEFAULT_PLATFORM_TERMS = [
 
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return db_layer.connect(DB_PATH)
 
 
 def init_zuken_tables():
@@ -1571,7 +1570,7 @@ def _find_bom_components_for_devices_impl(device_codes, ps_code=None, lang="pl")
         JOIN zuken_bom_items i ON d.bom_item_id = i.id
         JOIN zuken_projects p ON i.project_id = p.id
         WHERE (d.device_code IN ({placeholders}) OR d.device_clean IN ({placeholders}))
-        ORDER BY i.category, i.supplier, i.article_number;
+        ORDER BY i.category, i.supplier, i.article_number, i.id, d.id;
     """
     cur.execute(sql, list(search_codes) + list(search_codes))
     rows = cur.fetchall()
@@ -1614,6 +1613,7 @@ def _find_bom_components_for_devices_impl(device_codes, ps_code=None, lang="pl")
                         SELECT article_number, supplier, description, local_image
                         FROM zuken_bom_items
                         WHERE category = 'Pin / Terminal' AND (description LIKE ? OR article_number LIKE ?)
+                        ORDER BY id
                         LIMIT 4;
                     """, (f"%{term_type}%", f"%{term_type}%"))
                     for tr in cur.fetchall():
@@ -1671,7 +1671,7 @@ def _get_bom_catalog_impl(query="", supplier="", category="", ps_code="", has_im
         FROM zuken_bom_items i
         JOIN zuken_projects p ON i.project_id = p.id
         {where_clause}
-        ORDER BY i.supplier, i.article_number
+        ORDER BY i.supplier, i.article_number, i.id
         LIMIT ? OFFSET ?;
     """
     cur.execute(sql, params + [limit, offset])
@@ -1683,7 +1683,7 @@ def _get_bom_catalog_impl(query="", supplier="", category="", ps_code="", has_im
         sup = r["supplier"]
         img_url = find_local_component_image(art_num)
 
-        cur.execute("SELECT device_code, device_clean, function FROM zuken_bom_devices WHERE bom_item_id = ? LIMIT 20;", (r["id"],))
+        cur.execute("SELECT device_code, device_clean, function FROM zuken_bom_devices WHERE bom_item_id = ? ORDER BY id LIMIT 20;", (r["id"],))
         devs = [dict(d) for d in cur.fetchall()]
 
         items.append({
@@ -4942,8 +4942,30 @@ def _term_is_code(tok):
     return len(tok) < 2 or bool(re.search(r"\d", tok))
 
 
+_MISS_TLS = threading.local()
+
+
+def _flush_term_misses(cur, counts):
+    """Zapis zbuforowanych nietrafień jedną paczką (zamiast INSERT na każdy token)."""
+    if cur is None or not counts:
+        return
+    try:
+        cur.executemany("""
+            INSERT INTO zuken_term_unknown (form, count, first_seen, last_seen)
+            VALUES (?, ?, datetime('now'), datetime('now'))
+            ON CONFLICT(form) DO UPDATE SET
+                count = zuken_term_unknown.count + excluded.count, last_seen = datetime('now');
+        """, [(f, n) for f, n in counts.items()])
+    except Exception:
+        pass
+
+
 def _log_term_misses(cur, forms):
     if cur is None:
+        return
+    buf = getattr(_MISS_TLS, "buf", None)
+    if buf is not None:
+        buf.extend(dict.fromkeys(forms))
         return
     for f in dict.fromkeys(forms):
         try:
@@ -4951,7 +4973,7 @@ def _log_term_misses(cur, forms):
                 INSERT INTO zuken_term_unknown (form, count, first_seen, last_seen)
                 VALUES (?, 1, datetime('now'), datetime('now'))
                 ON CONFLICT(form) DO UPDATE SET
-                    count = count + 1, last_seen = datetime('now');
+                    count = zuken_term_unknown.count + 1, last_seen = datetime('now');
             """, (f,))
         except Exception:
             pass
@@ -5096,6 +5118,8 @@ def _localize_payload(obj, lang="pl", cur=None):
             conn.close()
         return obj
     trev = _terms_rev(cur)
+    _prev_buf = getattr(_MISS_TLS, "buf", None)
+    _MISS_TLS.buf = []
 
     def tr(v):
         return translate_term(v, lang, cur=cur, _tmap=tmap, _trev=trev)
@@ -5134,7 +5158,17 @@ def _localize_payload(obj, lang="pl", cur=None):
             elif isinstance(v, (dict, list)):
                 walk(v, in_conn_meta or k == "conn_meta")
 
-    walk(obj)
+    try:
+        walk(obj)
+    finally:
+        _buf, _MISS_TLS.buf = _MISS_TLS.buf, _prev_buf
+    if _prev_buf is not None:
+        _prev_buf.extend(_buf)
+    else:
+        _cnt = {}
+        for _f in _buf:
+            _cnt[_f] = _cnt.get(_f, 0) + 1
+        _flush_term_misses(cur, _cnt)
     if conn is not None:
         try:
             conn.commit()
@@ -6773,6 +6807,7 @@ def _diagnose_defect_impl(element="", typ="", opisProblem="", ps_code=None, clie
             JOIN zuken_projects p ON c.project_id = p.id
             WHERE c.project_id IN ({proj_placeholders})
               AND (c.signal LIKE ? OR c.signal_name LIKE ? OR c.from_device LIKE ? OR c.to_device LIKE ? OR c.cable_name LIKE ?)
+            ORDER BY c.project_id, c.id
             LIMIT 40;
         """
         params = proj_ids + [query_pattern, query_pattern, query_pattern, query_pattern, query_pattern]
@@ -6911,22 +6946,24 @@ def _diagnose_defect_impl(element="", typ="", opisProblem="", ps_code=None, clie
         if item_tokens:
             tokens_p = ",".join("?" for _ in item_tokens)
             cur.execute(f"""
-                SELECT DISTINCT sh.page_number, sh.sheet_number, sh.sheet_title, sch.id as schematic_id
-                FROM zuken_pdf_symbols sym
-                JOIN zuken_pdf_sheets sh ON sym.sheet_id = sh.id
-                JOIN zuken_pdf_schematics sch ON sym.schematic_id = sch.id
-                WHERE sch.is_active = 1
-                  AND (sym.symbol_clean IN ({tokens_p}) OR sym.symbol_name IN ({tokens_p}))
+                SELECT page_number, sheet_number, sheet_title, schematic_id FROM (
+                    SELECT DISTINCT sh.page_number, sh.sheet_number, sh.sheet_title, sch.id as schematic_id
+                    FROM zuken_pdf_symbols sym
+                    JOIN zuken_pdf_sheets sh ON sym.sheet_id = sh.id
+                    JOIN zuken_pdf_schematics sch ON sym.schematic_id = sch.id
+                    WHERE sch.is_active = 1
+                      AND (sym.symbol_clean IN ({tokens_p}) OR sym.symbol_name IN ({tokens_p}))
+                ) t
                 ORDER BY (
                     CASE 
-                        WHEN sh.sheet_title LIKE '%OUTLET%' OR sh.sheet_title LIKE '%SOCKET%' THEN 0
-                        WHEN sh.sheet_title LIKE '%DOOR%' THEN 0
-                        WHEN sh.sheet_title LIKE '%BLUES%' THEN 0
-                        WHEN sh.sheet_title LIKE '%HVAC%' THEN 0
-                        WHEN sh.sheet_title LIKE '%MARKER%' THEN 0
+                        WHEN sheet_title LIKE '%OUTLET%' OR sheet_title LIKE '%SOCKET%' THEN 0
+                        WHEN sheet_title LIKE '%DOOR%' THEN 0
+                        WHEN sheet_title LIKE '%BLUES%' THEN 0
+                        WHEN sheet_title LIKE '%HVAC%' THEN 0
+                        WHEN sheet_title LIKE '%MARKER%' THEN 0
                         ELSE 1
                     END
-                ), sh.page_number ASC
+                ), page_number ASC, schematic_id ASC
                 LIMIT 4;
             """, item_tokens + item_tokens)
             for r in cur.fetchall():
@@ -7483,7 +7520,8 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                    to_device, to_component, to_pin,
                    wire_number, wire_type, wire_color, cross_section, cable_name, length
             FROM zuken_connections
-            WHERE project_id IN ({ph_conn});
+            WHERE project_id IN ({ph_conn})
+            ORDER BY id;
         """, conn_proj_ids)
         conn_rows = cur.fetchall()
 
@@ -7687,7 +7725,8 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                     SELECT project_id, signal, signal_name, wire_number, wire_color, cross_section, length, to_device, to_pin, from_device, from_pin
                     FROM zuken_connections
                     WHERE (from_device IN ({ph_devs}) OR to_device IN ({ph_devs}))
-                      AND project_id IN ({ph_conn});
+                      AND project_id IN ({ph_conn})
+                    ORDER BY id;
                 """, search_devs + search_devs + conn_proj_ids)
                 details_seen = {}
                 circuits_map = {}   # numer przewodu (lub sygnał) -> nazwa sygnału
@@ -7836,14 +7875,14 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                 con_params = ()
                 if con_format_ids:
                     ph_cfmt = ",".join("?" for _ in con_format_ids)
-                    con_prio = f"ORDER BY CASE WHEN project_id IN ({ph_cfmt}) THEN 0 ELSE 1 END"
+                    con_prio = f"ORDER BY CASE WHEN project_id IN ({ph_cfmt}) THEN 0 ELSE 1 END, id"
                     con_params = tuple(con_format_ids)
                 cur.execute(f"""
                     SELECT project_id, from_pin, to_pin, signal, signal_name, wire_number, wire_color,
                            cross_section, wire_type, length, cable_name, to_device, from_device
                     FROM zuken_connections
                     WHERE (from_device = ? OR to_device = ?) AND project_id IN ({ph_conn})
-                    {con_prio};
+                    {con_prio or "ORDER BY id"};
                 """, (d_code, d_code) + tuple(conn_proj_ids) + con_params)
 
                 relay_std_pins = {"30", "85", "86", "87", "87A", "87B"}
@@ -8002,6 +8041,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                     WHERE (from_device = ? OR to_device = ?)
                       AND (signal <> '' OR signal_name <> ''
                            OR wire_number <> '')
+                    ORDER BY id
                     LIMIT 1;
                     """, (_rt, _rt)).fetchone()
                 _gcont.append({
@@ -14848,7 +14888,9 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
     c_cnt, c_max = cur.fetchone()
     cur.execute("SELECT COUNT(*), COALESCE(MAX(id),0) FROM zuken_bom_devices;")
     b_cnt, b_max = cur.fetchone()
-    cur.execute("SELECT COUNT(*), COALESCE(MAX(rowid),0) FROM zuken_glossary;")
+    cur.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(prefix)),0) FROM zuken_glossary;"
+                if db_layer.is_pg() else
+                "SELECT COUNT(*), COALESCE(MAX(rowid),0) FROM zuken_glossary;")
     g_cnt, g_max = cur.fetchone()
     cur.execute("""
         SELECT id, file_mtime FROM zuken_pdf_schematics

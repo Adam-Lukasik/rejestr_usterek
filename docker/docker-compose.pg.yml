@@ -1,0 +1,41 @@
+# Serwer centralny z PostgreSQL (zamiast SQLite).
+# Uruchomienie:  docker compose -f docker-compose.pg.yml up -d --build
+# Hasło bazy: ustaw zmienną POSTGRES_PASSWORD (plik .env obok tego pliku), nie zostawiaj domyślnego.
+services:
+  db:
+    # wersja 15 = wersja pg_dump/pg_restore w obrazie aplikacji (Debian bookworm, postgresql-client-15);
+    # przy zmianie wersji serwera dopasuj klienta w Dockerfile
+    image: postgres:15
+    container_name: rejestr-usterek-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rejestr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ustaw POSTGRES_PASSWORD w pliku .env}
+      POSTGRES_DB: rejestr
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      TZ: "Europe/Warsaw"
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rejestr -d rejestr"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rejestr-usterek:
+    build: .
+    image: rejestr-usterek:latest
+    container_name: rejestr-usterek
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5050:5050"
+    environment:
+      RU_SERVER: "1"
+      RU_DB_ENGINE: "postgres"
+      RU_DATABASE_URL: "postgresql://rejestr:${POSTGRES_PASSWORD}@db:5432/rejestr"
+      TZ: "Europe/Warsaw"
+    volumes:
+      - ./:/app

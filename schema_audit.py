@@ -382,11 +382,13 @@ def main_schematic(cur, ps):
     """Właściwy schemat E3 projektu: dokument 'schematic' PS z największą
     liczbą symboli (u Walii aktywna bywa karta katalogowa złącza)."""
     r = cur.execute("""
-        SELECT s.id, s.filename, s.filepath, s.file_mtime, s.total_pages, s.is_active,
-               (SELECT COUNT(*) FROM zuken_pdf_symbols y WHERE y.schematic_id = s.id) AS nsym
-        FROM zuken_pdf_schematics s
-        WHERE s.ps_code = ? AND COALESCE(s.doc_kind, 'schematic') = 'schematic'
-        ORDER BY (nsym >= 100) DESC, s.is_active DESC, nsym DESC, s.id DESC LIMIT 1;
+        SELECT id, filename, filepath, file_mtime, total_pages, is_active, nsym FROM (
+            SELECT s.id, s.filename, s.filepath, s.file_mtime, s.total_pages, s.is_active,
+                   (SELECT COUNT(*) FROM zuken_pdf_symbols y WHERE y.schematic_id = s.id) AS nsym
+            FROM zuken_pdf_schematics s
+            WHERE s.ps_code = ? AND COALESCE(s.doc_kind, 'schematic') = 'schematic'
+        ) t
+        ORDER BY (nsym >= 100) DESC, is_active DESC, nsym DESC, id DESC LIMIT 1;
     """, (ps,)).fetchone()
     if not r or not r["nsym"]:
         return None

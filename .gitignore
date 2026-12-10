@@ -53,3 +53,6 @@ tools/.kb_cache.json
 # Sekrety lokalne (hasło SMTP) — poza repo
 secrets.json
 
+
+pgdev/
+pgsql/
