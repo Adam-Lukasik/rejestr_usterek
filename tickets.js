@@ -456,6 +456,171 @@ async function tkSubmitForm(e) {
   }
 }
 
+/* ── Widok KANBAN ────────────────────────────────────────────────────────── */
+const TK_KANBAN_COLS = ['new', 'in_progress', 'verification', 'on_hold', 'rejected', 'closed'];
+
+async function tkRenderKanban() {
+  const host = document.getElementById('view-tickets-kanban');
+  if (!host || !TK.inited) return;
+  host.innerHTML = tkFilterBarHtml('tkk', { project: true }) +
+    `<div id="tkk-board" style="flex:1; overflow-x:auto; overflow-y:hidden; display:flex; gap:12px; padding:14px 20px; align-items:flex-start;"></div>`;
+  document.getElementById('tkk-apply').onclick = () => { tkReadFilters('tkk', { project: true }); tkRenderKanbanRows(); };
+  document.getElementById('tkk-q').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { tkReadFilters('tkk', { project: true }); tkRenderKanbanRows(); }
+  });
+  await tkRenderKanbanRows();
+  tkKanbanAutoRefresh();
+}
+
+function tkKanbanAutoRefresh() {
+  if (TK.kanbanTimer) { clearInterval(TK.kanbanTimer); TK.kanbanTimer = null; }
+  TK.kanbanTimer = setInterval(() => {
+    if (STATE.currentView !== 'tickets-kanban' || !document.getElementById('tkk-board')) {
+      clearInterval(TK.kanbanTimer); TK.kanbanTimer = null; return;
+    }
+    // nie odświeżaj w trakcie przeciągania albo gdy otwarty jest detal
+    if (TK.dragging) return;
+    const det = document.getElementById('modal-ticket-detail');
+    if (det && getComputedStyle(det).display !== 'none') return;
+    tkRenderKanbanRows(true);
+  }, 15000);
+}
+
+async function tkRenderKanbanRows(silent) {
+  const board = document.getElementById('tkk-board');
+  if (!board) return;
+  if (!silent) board.innerHTML = `<div style="padding:30px; color:var(--text-muted);">…</div>`;
+  let rows = [];
+  try {
+    const d = await apiCall('/api/tickets?' + tkFilterQuery());
+    rows = d.tickets || [];
+  } catch (e) {
+    board.innerHTML = `<div style="padding:30px; color:var(--red);">${tkEsc(e.message)}</div>`;
+    return;
+  }
+  TK.list = rows;
+  const cnt = document.getElementById('tkk-count');
+  if (cnt) cnt.textContent = t('tickets.list.count', { v: rows.length });
+
+  const byStatus = {};
+  TK_KANBAN_COLS.forEach(s => { byStatus[s] = []; });
+  rows.forEach(r => { if (byStatus[r.status]) byStatus[r.status].push(r); });
+  // sortowanie w kolumnach: przeterminowane i krytyczne na górze, potem termin, potem najnowsze
+  const prRank = { critical: 0, high: 1, normal: 2, low: 3 };
+  Object.values(byStatus).forEach(arr => arr.sort((a, b) => {
+    const oa = tkOverdue(a) ? 0 : 1, ob = tkOverdue(b) ? 0 : 1;
+    if (oa !== ob) return oa - ob;
+    const pa = prRank[a.priority] != null ? prRank[a.priority] : 2;
+    const pb = prRank[b.priority] != null ? prRank[b.priority] : 2;
+    if (pa !== pb) return pa - pb;
+    const da = a.due_date || '9999', db = b.due_date || '9999';
+    if (da !== db) return da < db ? -1 : 1;
+    return (b.created || '') < (a.created || '') ? -1 : 1;
+  }));
+
+  board.innerHTML = TK_KANBAN_COLS.map(st => {
+    const cards = byStatus[st];
+    const color = tkStatusColor(st);
+    return `<div class="tk-col" data-status="${st}"
+      style="flex:0 0 272px; max-height:100%; display:flex; flex-direction:column; background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden;">
+      <div style="padding:9px 12px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:8px; flex-shrink:0;">
+        <span style="width:9px; height:9px; border-radius:3px; background:${color};"></span>
+        <span style="font-size:12.5px; font-weight:700;">${tkEsc(tkStatusLabel(st))}</span>
+        <span style="margin-left:auto; font-size:11px; font-weight:700; color:var(--text-muted); background:var(--bg-card-subtle); border-radius:9px; padding:1px 7px;">${cards.length}</span>
+      </div>
+      <div class="tk-col-body" data-status="${st}" style="flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:8px; min-height:60px;">
+        ${cards.map(tkKanbanCardHtml).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  tkKanbanWireDnd();
+}
+
+function tkKanbanCardHtml(r) {
+  const od = tkOverdue(r);
+  const assignee = r.assignee_name || '';
+  return `<div class="tk-card" draggable="true" data-id="${r.id}"
+    style="background:var(--bg-main); border:1px solid var(--border); border-left:3px solid ${tkDeptColor(r.department)}; border-radius:8px; padding:8px 10px; cursor:grab; flex-shrink:0;">
+    <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+      <span style="font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; color:#fff; background:${tkDeptColor(r.department)};">${tkEsc(tkTypePrefix(r.type))}</span>
+      <span style="font-size:11px; font-weight:700; color:var(--accent);">${tkEsc(r.number)}</span>
+      <span style="margin-left:auto; color:${tkPriorityColor(r.priority)}; font-size:13px;" title="${tkEsc(tkPriorityLabel(r.priority))}">●</span>
+    </div>
+    <div style="font-size:12.5px; font-weight:600; line-height:1.35; margin-bottom:6px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">${tkEsc(r.title)}</div>
+    <div style="display:flex; align-items:center; gap:6px; font-size:10.5px; color:var(--text-muted);">
+      ${r.project_ps ? `<span style="font-weight:600;">${tkEsc(r.project_ps)}</span>` : ''}
+      ${r.due_date ? `<span style="${od ? 'color:var(--red); font-weight:700;' : ''}">📅 ${tkFmtDate(r.due_date)}${od ? ' ⚠' : ''}</span>` : ''}
+      ${assignee ? `<span style="margin-left:auto; display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:${tkDeptColor(r.department)}; color:#fff; font-size:9px; font-weight:700;" title="${tkEsc(assignee)}">${tkEsc(tkInitials(assignee))}</span>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ── Drag & drop ─────────────────────────────────────────────────────────── */
+function tkKanbanWireDnd() {
+  const board = document.getElementById('tkk-board');
+  if (!board) return;
+  board.querySelectorAll('.tk-card').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      TK.dragging = card.dataset.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', card.dataset.id);
+      card.style.opacity = '0.45';
+    });
+    card.addEventListener('dragend', () => {
+      TK.dragging = null;
+      card.style.opacity = '';
+      board.querySelectorAll('.tk-col-body').forEach(cb => cb.style.background = '');
+    });
+    card.addEventListener('click', () => {
+      if (card.dataset.id) tkOpenTicket(card.dataset.id);
+    });
+  });
+  board.querySelectorAll('.tk-col-body').forEach(cb => {
+    cb.addEventListener('dragover', e => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      cb.style.background = 'var(--bg-card-subtle)';
+    });
+    cb.addEventListener('dragleave', () => { cb.style.background = ''; });
+    cb.addEventListener('drop', e => {
+      e.preventDefault();
+      cb.style.background = '';
+      const id = e.dataTransfer.getData('text/plain');
+      const target = cb.dataset.status;
+      if (!id || !target) return;
+      const row = TK.list.find(x => x.id === id);
+      if (!row || row.status === target) return;
+      tkKanbanMove(id, target, row);
+    });
+  });
+}
+
+async function tkKanbanMove(id, target, row) {
+  // walidacja przejścia po uprawnieniach z listy (can.move_to)
+  const mt = (row.can && row.can.move_to) || [];
+  if (!mt.includes(target)) {
+    showToast(t('tickets.kanbanMoveDenied'), 'error');
+    return;
+  }
+  // powrót z weryfikacji do realizacji wymaga powodu
+  let reason = '';
+  if (row.status === 'verification' && target === 'in_progress') {
+    reason = prompt(t('tickets.detail.returnReasonPrompt')) || '';
+    if (!reason.trim()) {
+      showToast(t('tickets.detail.returnReasonRequired'), 'error');
+      return;
+    }
+  }
+  try {
+    await apiCall('/api/tickets/' + id + '/status', 'PATCH', { status: target, reason: reason });
+    tkRenderKanbanRows(true);
+    tkUpdateBadges();
+  } catch (e) {
+    showToast(e.message, 'error');
+    tkRenderKanbanRows(true);
+  }
+}
+
 /* ── Detal ticketu ───────────────────────────────────────────────────────── */
 async function tkOpenTicket(id) {
   let d;

@@ -4,6 +4,7 @@
 const TRANSLATIONS = {
   pl: {
     tickets: {
+      kanbanMoveDenied: "Brak uprawnień do tego przejścia.",
       action: {
         assign: "Przydziel",
         close: "Zamknij",
@@ -1795,6 +1796,7 @@ const TRANSLATIONS = {
 
   en: {
     tickets: {
+      kanbanMoveDenied: "No permission for this transition.",
       action: {
         assign: "Assign",
         close: "Close",
@@ -3585,6 +3587,7 @@ const TRANSLATIONS = {
 
   de: {
     tickets: {
+      kanbanMoveDenied: "Keine Berechtigung für diesen Übergang.",
       action: {
         assign: "Zuweisen",
         close: "Schließen",

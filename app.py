@@ -3841,6 +3841,16 @@ def api_tickets_list():
         overdue=a.get("overdue") in ("1", "true"),
         summary=a.get("summary") in ("1", "true"),
     )
+    # flagi uprawnień per wiersz (kanban drag&drop, akcje w UI) — czyste funkcje, bez zapytań
+    for r in rows:
+        mgr = tickets_service.is_manager_of(user, r["department"])
+        r["can"] = {
+            "edit": mgr,
+            "assign": mgr,
+            "delete": tickets_service.can_delete_ticket(user),
+            "move_to": [tg for tg in tickets_service.TRANSITIONS.get(r["status"], ())
+                        if tickets_service.can_move(user, r, tg)],
+        }
     return jsonify({"tickets": rows})
 
 @app.route("/api/tickets", methods=["POST"])
