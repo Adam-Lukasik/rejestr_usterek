@@ -572,7 +572,7 @@ class Ctx:
             ph = ",".join("?" * len(self.conn_ids))
             return [dict(r) for r in self.cur.execute(f"""
                 SELECT from_device, from_pin, to_device, to_pin, wire_number, signal, signal_name, wire_color
-                FROM zuken_connections WHERE project_id IN ({ph});""", self.conn_ids)]
+                FROM zuken_connections WHERE project_id IN ({ph}) ORDER BY id;""", self.conn_ids)]
         return self._memo("conns", f)
 
     @property
@@ -1468,7 +1468,7 @@ def det_pinout_missing(ctx):
     końcówek 1-pin i SP/RT/U). Do uzupełnienia w edytorze pinoutów."""
     rows = ctx.cur.execute(
         """SELECT device_code, device_clean, article_number, description, pin_count, supplier
-           FROM zuken_ps_connectors WHERE ps_code = ?""", (ctx.ps,)).fetchall()
+           FROM zuken_ps_connectors WHERE ps_code = ? ORDER BY id""", (ctx.ps,)).fetchall()
     if not rows:
         return []
     halves = {}
@@ -1777,7 +1777,7 @@ def run_scan(ps, stages=("data",), progress=None, reset=False):
         stale = cur.execute(f"""
             SELECT id, target, status, source_revision FROM zuken_issues
             WHERE ps_code = ? AND detector IN ({ph}) AND (last_seen_at IS NULL OR last_seen_at < ?)
-              AND status IN ('new','confirmed','sent','fixed','in_progress');""",
+              AND status IN ('new','confirmed','sent','fixed','in_progress') ORDER BY id;""",
                             (ps, *ok_dets, now)).fetchall()
         for r in stale:
             if r["target"] == "internal":
@@ -2831,7 +2831,7 @@ def open_issues_for_devices(ps, devices, lang="pl", cur=None):
         out = []
         for r in cur.execute("""SELECT * FROM zuken_issues WHERE ps_code=? AND target='engineer'
                                 AND status IN ('new','confirmed','sent','fixed','wontfix')
-                                AND severity != 'info'""", (ps.upper(),)):
+                                AND severity != 'info' ORDER BY id""", (ps.upper(),)):
             devs = _uj(r["devices"], []) or []
             if any(zs.clean_device_code(d) in cleans for d in devs):
                 d = _issue_dict(r, lang)

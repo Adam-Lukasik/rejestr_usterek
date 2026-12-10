@@ -258,6 +258,8 @@ def run_child(engine, data_dir, reqs_file, out_file):
     os.environ["RU_DATA_DIR"] = data_dir
     sys.path.insert(0, ROOT)
     import app
+    import sync_service
+    sync_service.install()
     reqs = json.load(open(reqs_file, encoding="utf-8"))
     conn = app.get_db_connection()
     admin = conn.execute("SELECT id FROM users WHERE role='admin' ORDER BY username LIMIT 1").fetchone()

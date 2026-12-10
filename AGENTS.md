@@ -656,6 +656,33 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Docker PG: `docker/docker-compose.pg.yml` (postgres:15 + aplikacja, `POSTGRES_PASSWORD` w `.env`);
   obraz aplikacji ma `postgresql-client` (zgodny z serwerem 15).
 
+## Synchronizacja przyrostowa (sync_service.py, niezależna od silnika)
+
+- Model hub-and-spoke: serwer (SQLite albo PG) = hub, notebooki (SQLite) = klienci. Zastępuje ręczną paczkę ZIP
+  (`/api/sync/export|import`, tylko SQLite<->SQLite — zostaje jako awaryjna).
+- `install()` (z `init_db`): tabele `sync_log` (seq, tbl, key, op, ts, origin) i `sync_ctl` (ctx, instance_id, seeded,
+  kursory `push:<url>`/`pull:<url>`, last_run), wyzwalacze AFTER INSERT/UPDATE/DELETE na tabelach z `SPECS`
+  (SQLite: 3 triggery/tabela; PG: funkcja plpgsql + trigger), `defect_units.uid` (UUID, klucz synchronizacji —
+  lokalne `id` jest całkowite i NIE wędruje) + `updated_at`, seed logu istniejącymi wierszami.
+  `sync_ctl.ctx`: '' = zapis lokalny (origin ''), '-' = wyciszone (klient stosuje pobrane zmiany — brak echa),
+  `<instance_id>` = serwer stosuje push klienta (logowane z origin klienta, więc inni klienci pobiorą, a źródło nie).
+- Strategie (SPECS): `lww` (records, solutions, defect_units: nowszy updated_at/created wygrywa; usunięcie wygrywa
+  z nieświeższą edycją; `repaired_units` serii scalane kluczami), `blob` (photos, documents, solution_photos,
+  solution_documents: niezmienne po UUID, dane pobierane tylko gdy brak — `nodata` + `/api/sync/fetch`),
+  `overwrite` (zuken_glossary, zuken_controller_settings: kolejność nadejścia), `union` (lists['lists'], rekurencyjnie),
+  `users` (tylko dopisywanie, nigdy hasła; konflikt nazwy = pominięty).
+  **Poza zakresem v1:** zuken_reworks(+zdjęcia), zuken_data_patches/issues, pliki Bazy wiedzy (`/api/kb-sync`), tabele
+  pochodne Zuken, usuwanie użytkowników/elementów list.
+- Endpointy (admin): `GET /api/sync/info|changes`, `POST /api/sync/push|fetch|run`. `POST /api/sync/run` bierze konfigurację
+  `SYNC: {URL, USER, PASSWORD}` z secrets.json (przycisk „Synchronizuj dane z serwerem” w ustawieniach kopii).
+  Kolejność: push lokalnych zmian (seq > push-cursor), potem pull (seq > pull-cursor − `SEQ_OVERLAP`, bo commit w PG
+  może być poza kolejnością seq; apply jest idempotentny). Kursory w `sync_ctl` per adres peera.
+- Znaczniki czasu LWW pochodzą z zegarów maszyn (czas lokalny ISO) — NTP wymagane; PG ma `SET TIME ZONE Europe/Warsaw`
+  (`RU_PG_TZ`). Zapisy lokalne w `defect_units` MUSZĄ ustawiać `updated_at` i `uid`, a kasowanie wołać `_mark_deleted`
+  (tombstone z czasem usunięcia). Po sklonowaniu bazy na inną maszynę: `python tools/sync_cli.py reset-identity`.
+- Narzędzia/testy: `tools/sync_cli.py` (init/api/sync/state/status/reset-identity), `python test_sync.py sqlite|postgres`
+  (prawdziwy hub HTTP + klienci A/B: tworzenie, konflikt edycji, usunięcie z dziećmi, scalanie napraw serii, idempotencja).
+
 ## Weryfikacja
 
 - `node check_i18n.js` — kompletność tłumaczeń

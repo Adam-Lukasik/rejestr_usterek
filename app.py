@@ -23,6 +23,7 @@ from datetime import datetime as _dt, timedelta as _td
 from functools import wraps
 from flask import Flask, send_from_directory, request, jsonify, Response
 import db_layer
+import sync_service
 import zuken_service
 import backup_service
 import schema_audit
@@ -459,14 +460,14 @@ def _translate_missing_worker():
         tasks = []
         for r in conn.execute("""
             SELECT id, opisProblem, opisProblem_en, opisProblem_de,
-                   opisNaprawa, opisNaprawa_en, opisNaprawa_de FROM records
+                   opisNaprawa, opisNaprawa_en, opisNaprawa_de FROM records ORDER BY id
         """).fetchall():
             for base in ("opisProblem", "opisNaprawa"):
                 vals = (r[base], r[base + "_en"], r[base + "_de"])
                 if _has_lang_gap(vals):
                     tasks.append(("records", r["id"], base, vals))
         for s in conn.execute("""
-            SELECT id, tytul, tytul_en, tytul_de, opis, opis_en, opis_de FROM solutions
+            SELECT id, tytul, tytul_en, tytul_de, opis, opis_en, opis_de FROM solutions ORDER BY id
         """).fetchall():
             for base in ("tytul", "opis"):
                 vals = (s[base], s[base + "_en"], s[base + "_de"])
@@ -1008,6 +1009,12 @@ def init_db():
     except Exception as e:
         print(f"[MIGRACJA] Błąd uruchamiania migracji: {e}")
 
+    # Synchronizacja przyrostowa: log zmian + wyzwalacze (idempotentnie)
+    try:
+        sync_service.install()
+    except Exception as e:
+        print(f"[SYNC] Błąd instalacji logu synchronizacji: {e}")
+
     # Automatyczna kopia zapasowa bazy przy starcie (w tle, z rotacją)
     if CFG.get("AUTO_BACKUP_ENABLED", True):
         try:
@@ -1485,7 +1492,7 @@ def auth_login():
     cursor.execute("""
         SELECT id, username, password_hash, salt, full_name, email, phone, role, is_active, must_change_password, is_dev
         FROM users
-        WHERE LOWER(username) = ?
+        WHERE LOWER(username) = ? ORDER BY id
     """, (username,))
     user = cursor.fetchone()
 
@@ -1603,7 +1610,7 @@ def auth_request_reset():
     cursor.execute("""
         SELECT id, username, full_name, email, is_active
         FROM users
-        WHERE LOWER(username) = ? OR LOWER(email) = ?
+        WHERE LOWER(username) = ? OR LOWER(email) = ? ORDER BY id
     """, (identifier, identifier))
     user = cursor.fetchone()
 
@@ -2157,6 +2164,9 @@ def delete_record(rec_id):
     cursor.execute("DELETE FROM records WHERE id=?", (rec_id,))
     cursor.execute("DELETE FROM photos WHERE record_id=?", (rec_id,))
     cursor.execute("DELETE FROM documents WHERE record_id=?", (rec_id,))
+    for r2 in cursor.execute("SELECT uid FROM defect_units WHERE record_id=?", (rec_id,)).fetchall():
+        if r2["uid"]:
+            _mark_deleted(cursor, "defect_units", r2["uid"])
     cursor.execute("DELETE FROM defect_units WHERE record_id=?", (rec_id,))
     conn.commit()
     checkpoint_wal(conn)
@@ -2270,7 +2280,7 @@ def _unit_absorb_in_range(cur, rec_id, ps_prefix, r_from, r_to, sol_id,
     to informacja, że ten egzemplarz naprawiono inaczej."""
     rng = {"unit_code": ps_prefix, "range_from": r_from, "range_to": r_to}
     cands = cur.execute(
-        "SELECT id, unit_code, solution_id, repaired_at, repaired_by, note "
+        "SELECT id, uid, unit_code, solution_id, repaired_at, repaired_by, note "
         "FROM defect_units WHERE record_id=? AND scope='unit' "
         "AND COALESCE(solution_id,'') IN ('', ?)",
         (rec_id, sol_id)).fetchall()
@@ -2285,6 +2295,8 @@ def _unit_absorb_in_range(cur, rec_id, ps_prefix, r_from, r_to, sol_id,
                 "by": (ce["repaired_by"] or "").strip()}
         if (ce["note"] or "").strip():
             notes.append(f"{ce['unit_code']}: {ce['note']}")
+        if ce["uid"]:
+            _mark_deleted(cur, "defect_units", ce["uid"])
         cur.execute("DELETE FROM defect_units WHERE id=?", (ce["id"],))
         absorbed += 1
     if absorbed and len(notes) > 1:
@@ -2365,10 +2377,10 @@ def api_unit_list_add(unit_code):
           opis_prob, "", data.get("created_by", ""),
           opis_prob_en, "", opis_prob_de, "", now))
     cur.execute("""
-        INSERT INTO defect_units (record_id, unit_code, note, created, created_by)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO defect_units (record_id, unit_code, note, created, created_by, uid, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
     """, (rec_id, code, (data.get("note") or "").strip(), now,
-          data.get("created_by", "")))
+          data.get("created_by", ""), str(_uuid.uuid4()), now))
     conn.commit()
     checkpoint_wal(conn)
     conn.close()
@@ -2438,21 +2450,22 @@ def api_unit_list_link(unit_code):
         return jsonify({"error": "already linked", "status": "duplicate"}), 409
     cur.execute("""
         INSERT INTO defect_units (record_id, unit_code, solution_id, scope,
-            range_from, range_to, repaired_units, note, created, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            range_from, range_to, repaired_units, note, created, created_by, uid, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (rec_id, target, sol_id, scope, r_from, r_to,
           json.dumps(rep_units, ensure_ascii=False) if rep_units else "",
           note_val,
           _dt.now().isoformat(timespec="seconds"),
-          data.get("created_by", "")))
+          data.get("created_by", ""), str(_uuid.uuid4()),
+          _dt.now().isoformat(timespec="seconds")))
     if scope == "range":
         new_id = cur.lastrowid
         note_val = _unit_absorb_in_range(
             cur, rec_id, target, r_from, r_to, sol_id, rep_units, note_val)
         cur.execute(
-            "UPDATE defect_units SET repaired_units=?, note=? WHERE id=?",
+            "UPDATE defect_units SET repaired_units=?, note=?, updated_at=? WHERE id=?",
             (json.dumps(rep_units, ensure_ascii=False) if rep_units else "",
-             note_val, new_id))
+             note_val, _dt.now().isoformat(timespec="seconds"), new_id))
     conn.commit()
     checkpoint_wal(conn)
     conn.close()
@@ -2539,6 +2552,8 @@ def api_unit_entry_patch(entry_id):
     if not sets:
         conn.close()
         return jsonify({"error": "nothing to update"}), 400
+    sets.append("updated_at = ?")
+    vals.append(_dt.now().isoformat(timespec="seconds"))
     vals.append(entry_id)
     cur.execute(f"UPDATE defect_units SET {', '.join(sets)} WHERE id = ?", vals)
     if row["scope"] == "range" and ("range_from" in data or "range_to" in data):
@@ -2555,9 +2570,9 @@ def api_unit_entry_patch(entry_id):
             full["range_to"], full["solution_id"] or "", rep2,
             full["note"] or "")
         cur.execute(
-            "UPDATE defect_units SET repaired_units=?, note=? WHERE id=?",
+            "UPDATE defect_units SET repaired_units=?, note=?, updated_at=? WHERE id=?",
             (json.dumps(rep2, ensure_ascii=False) if rep2 else "",
-             note2, entry_id))
+             note2, _dt.now().isoformat(timespec="seconds"), entry_id))
     conn.commit()
     checkpoint_wal(conn)
     conn.close()
@@ -2568,6 +2583,9 @@ def api_unit_entry_patch(entry_id):
 def api_unit_entry_delete(entry_id):
     """Odpięcie usterki od egzemplarza (samej usterki nie usuwa)."""
     conn = get_db_connection()
+    _r = conn.execute("SELECT uid FROM defect_units WHERE id = ?", (entry_id,)).fetchone()
+    if _r and _r["uid"]:
+        _mark_deleted(conn.cursor(), "defect_units", _r["uid"])
     conn.execute("DELETE FROM defect_units WHERE id = ?", (entry_id,))
     conn.commit()
     checkpoint_wal(conn)
@@ -2955,7 +2973,7 @@ def add_solution(rec_id):
             u_row = conn.execute("""
                 SELECT u.full_name, u.username FROM users u
                 JOIN auth_tokens t ON t.user_id = u.id
-                WHERE t.token = ? AND t.expires_at > ?
+                WHERE t.token = ? AND t.expires_at > ? ORDER BY u.id
             """, (token, _dt.now().isoformat())).fetchone()
             if u_row:
                 created_by = u_row["full_name"] or u_row["username"] or ""
@@ -5207,6 +5225,107 @@ def api_sync_import():
                 os.unlink(tmp_path)
             except OSError:
                 pass
+
+
+# ── Synchronizacja przyrostowa (sync_service): serwer = hub, klient = notebook ──
+
+def _sync_conn():
+    conn = get_db_connection()
+    try:
+        sync_service.get_ctl(conn, "instance_id")
+    except Exception:
+        conn.rollback()
+        sync_service.install(conn)
+    return conn
+
+
+@app.route("/api/sync/info", methods=["GET"])
+def api_sync_info():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    conn = _sync_conn()
+    try:
+        st = sync_service.status(conn)
+        st["version"] = VERSION
+        return jsonify(st)
+    finally:
+        conn.close()
+
+
+@app.route("/api/sync/changes", methods=["GET"])
+def api_sync_changes():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    conn = _sync_conn()
+    try:
+        out = sync_service.export_changes(
+            conn, int(request.args.get("since") or 0),
+            exclude_origin=(request.args.get("exclude") or None),
+            max_bytes=int(request.args.get("max_bytes") or 3_000_000))
+        return jsonify(out)
+    finally:
+        conn.close()
+
+
+@app.route("/api/sync/fetch", methods=["POST"])
+def api_sync_fetch():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    data = request.get_json(silent=True) or {}
+    table = data.get("table")
+    if table not in sync_service.BY_NAME:
+        return jsonify({"error": "unknown table"}), 400
+    conn = _sync_conn()
+    try:
+        return jsonify(sync_service.fetch_rows(conn, table, list(data.get("keys") or [])))
+    finally:
+        conn.close()
+
+
+@app.route("/api/sync/push", methods=["POST"])
+def api_sync_push():
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    data = request.get_json(silent=True) or {}
+    inst = str(data.get("instance") or "")
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", inst):
+        return jsonify({"error": "bad instance id"}), 400
+    conn = _sync_conn()
+    try:
+        if inst == sync_service.instance_id(conn):
+            return jsonify({"error": "instance id collision"}), 409
+        rep = sync_service.apply_changes(conn, data.get("changes") or [], ctx=inst)
+        need = rep.pop("need", [])
+        conn.commit()
+        return jsonify({"status": "ok", "report": rep, "need": need})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/api/sync/run", methods=["POST"])
+def api_sync_run():
+    """Uruchamia synchronizację z serwerem z konfiguracji (SYNC_SERVER_URL/USER/PASSWORD w secrets.json)."""
+    if not _admin_required():
+        return jsonify({"error": smsg("adminRequired")}), 403
+    cfg = CFG.get("SYNC") or {}
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or cfg.get("URL") or "").strip()
+    user = data.get("username") or cfg.get("USER") or ""
+    pw = data.get("password") or cfg.get("PASSWORD") or ""
+    if not url or not user:
+        return jsonify({"error": "sync_not_configured"}), 400
+    conn = _sync_conn()
+    try:
+        rep = sync_service.sync_once(conn, url, user, pw)
+        return jsonify({"status": "ok", **rep})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"status": "error", "error": str(e)}), 502
+    finally:
+        conn.close()
 
 
 @app.route("/api/backup/restore", methods=["POST"])

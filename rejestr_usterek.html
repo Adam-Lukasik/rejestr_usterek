@@ -2119,6 +2119,10 @@
               <button type="button" class="btn-secondary-action" id="btn-kb-sync" data-i18n="ui.backup.kbSyncBtn">📚 Synchronizuj Bazę wiedzy</button>
               <span id="kb-sync-status" style="font-size:12px; color:var(--text-muted);" data-i18n="ui.backup.kbSyncIdle">Dociąga nowe/zmienione dokumenty z serwera firmowego.</span>
             </div>
+            <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-top:10px;">
+              <button type="button" class="btn-secondary-action" id="btn-data-sync" data-i18n="ui.backup.dataSyncBtn">🔄 Synchronizuj dane z serwerem</button>
+              <span id="data-sync-status" style="font-size:12px; color:var(--text-muted);" data-i18n="ui.backup.dataSyncIdle">Wysyła i pobiera usterki, warianty, zdjęcia i listy egzemplarzy (serwer synchronizacji w konfiguracji).</span>
+            </div>
           </div>
 
           <!-- AKTUALIZACJA SERWERA (tylko tryb serwera) -->
@@ -9603,6 +9607,27 @@ async function syncKb(silent = false) {
 }
 
 document.getElementById('btn-kb-sync')?.addEventListener('click', () => syncKb(false));
+
+async function syncData() {
+  const el = document.getElementById('data-sync-status');
+  const btn = document.getElementById('btn-data-sync');
+  try {
+    if (btn) btn.disabled = true;
+    if (el) el.textContent = t('ui.backup.dataSyncWorking');
+    const r = await apiCall('/api/sync/run', 'POST', {});
+    const msg = t('ui.backup.dataSyncDone', { p: r.pushed || 0, l: r.pulled || 0, c: ((r.report || {}).conflicts || []).length });
+    if (el) el.textContent = msg;
+    showToast(msg, 'success');
+  } catch(e) {
+    const m = (e.message || '') === 'sync_not_configured' ? t('ui.backup.dataSyncNoCfg') : t('js.backup.errUpdate', { v: e.message });
+    if (el) el.textContent = m;
+    showToast(m, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.getElementById('btn-data-sync')?.addEventListener('click', syncData);
 
 document.getElementById('btn-backup-restore')?.addEventListener('click', () => {
   document.getElementById('input-backup-restore')?.click();

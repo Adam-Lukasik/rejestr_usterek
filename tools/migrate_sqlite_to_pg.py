@@ -95,6 +95,9 @@ def main():
     with psycopg.connect(a.dst) as pg:
         ptables = {r[0] for r in pg.execute(
             "SELECT table_name FROM information_schema.tables WHERE table_schema='public'")}
+        if "sync_ctl" in ptables:
+            pg.execute("UPDATE sync_ctl SET v = '-' WHERE k = 'ctx'")
+            pg.commit()
         missing = [t for t in stables if t not in ptables]
         if missing:
             print("[WARN] tabele w SQLite bez odpowiednika w PG (pominięte):", missing)
@@ -125,6 +128,19 @@ def main():
             print("  %-34s %8d wierszy" % (t, n))
 
         pg.commit()
+        # synchronizacja: uid/updated_at dla defect_units i ponowny seed logu (dane weszły przez COPY)
+        if "sync_ctl" in ptables:
+            pg.execute("UPDATE sync_ctl SET v = '' WHERE k = 'ctx'")
+            pg.commit()
+        import sync_service
+        sc = db_layer.connect()
+        try:
+            sync_service.install(sc)
+            sc.execute("DELETE FROM sync_log")
+            sync_service.seed(sc)
+            sc.commit()
+        finally:
+            sc.close()
         pg.autocommit = True
         pg.execute("ANALYZE")
         pg.autocommit = False

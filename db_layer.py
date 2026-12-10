@@ -593,6 +593,17 @@ class PGConnection:
     def executescript(self, script):
         return PGCursor(self).executescript(script)
 
+    def raw_execute(self, sql):
+        """DDL specyficzne dla PG (funkcje/wyzwalacze) — bez tłumaczenia dialektu."""
+        try:
+            self._raw.execute(sql)
+        except Exception as e:
+            import psycopg
+            if isinstance(e, psycopg.Error):
+                raise _map_error(e) from e
+            raise
+        invalidate_meta()
+
     def commit(self):
         if self._raw is not None:
             try:
@@ -681,6 +692,13 @@ def _register_adapters():
     a.register_loader("numeric", _NumericLoader)
 
 
+def _pg_init_conn(conn):
+    """Strefa czasowa sesji = czas lokalny aplikacji (znaczniki w logu synchronizacji)."""
+    tz = os.environ.get("RU_PG_TZ", "Europe/Warsaw")
+    conn.execute("SET TIME ZONE %s" % ("'" + tz.replace("'", "") + "'"))
+    conn.commit()
+
+
 def _pg_pool():
     global _pool
     if _pool is None:
@@ -690,6 +708,7 @@ def _pg_pool():
         _register_adapters()
         _pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=POOL_MAX, open=True,
                                kwargs={"autocommit": False}, timeout=30,
+                               configure=_pg_init_conn,
                                check=ConnectionPool.check_connection)
         _bootstrap()
     return _pool

@@ -2454,7 +2454,7 @@ def index_zuken_pdf(filepath, ps_code=None, doc_kind="schematic", category="", l
         SELECT id, total_pages, filepath, ps_code, COALESCE(doc_kind, 'schematic') AS doc_kind,
                COALESCE(category, '') AS category
         FROM zuken_pdf_schematics
-        WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1
+        WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1 ORDER BY id
     """, (_kb_rel(filepath), filename, file_size, file_mtime))
     cached = cur.fetchone()
     if cached:
@@ -3407,7 +3407,7 @@ def find_pdf_sheets_for_query(query, ps_code=None, limit=25, extra_tokens=None, 
         cur.execute(f"""
             SELECT sym.sheet_id, sym.symbol_name, sym.symbol_clean, sym.symbol_type
             FROM zuken_pdf_symbols sym
-            WHERE (sym.symbol_clean IN ({placeholders}) OR sym.symbol_name IN ({placeholders}))
+            WHERE (sym.symbol_clean IN ({placeholders}) OR sym.symbol_name IN ({placeholders})) ORDER BY sym.id
         """, list(sym_tokens) + list(sym_tokens))
         for r in cur.fetchall():
             sh_id = r["sheet_id"]
@@ -3839,7 +3839,7 @@ def index_kb_document(filepath, ps_code=None, category="", lang="pl"):
 
     cur.execute("""
         SELECT id FROM zuken_pdf_schematics
-        WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1
+        WHERE (filepath = ? OR filename = ?) AND file_size = ? AND abs(file_mtime - ?) < 1 ORDER BY id
     """, (_kb_rel(filepath), filename, file_size, file_mtime))
     cached = cur.fetchone()
     if cached:
@@ -4125,7 +4125,7 @@ def _kb_find_orphans(ps_code, kb_dir, entries):
     try:
         for r in conn.execute("""
             SELECT id, filename, filepath, file_size, file_mtime, COALESCE(doc_kind, 'schematic') AS doc_kind
-            FROM zuken_pdf_schematics WHERE UPPER(TRIM(ps_code)) = ?;
+            FROM zuken_pdf_schematics WHERE UPPER(TRIM(ps_code)) = ? ORDER BY id;
         """, (ps_code,)):
             cands = by_name.get((r["filename"] or "").lower())
             if not cands:
@@ -4258,7 +4258,7 @@ KB_MANUAL_SUBDIR = "Dokumentacje urzadzen"
 
 def _active_schematic_name(cur, ps_code):
     row = cur.execute("""SELECT filename FROM zuken_pdf_schematics WHERE UPPER(TRIM(ps_code)) = ? AND is_active = 1
-                         AND COALESCE(doc_kind, 'schematic') = 'schematic';""", (ps_code,)).fetchone()
+                         AND COALESCE(doc_kind, 'schematic') = 'schematic' ORDER BY id;""", (ps_code,)).fetchone()
     return (row[0] if row else "") or ""
 
 
@@ -4592,7 +4592,7 @@ def get_ps_kb_files_status(ps_code, lang="pl"):
         conn = get_db()
         cur = conn.cursor()
         cur.execute("""SELECT filepath, filename, total_pages, is_active, COALESCE(doc_kind, 'schematic') AS doc_kind
-                       FROM zuken_pdf_schematics WHERE ps_code = ?""", (ps_code,))
+                       FROM zuken_pdf_schematics WHERE ps_code = ? ORDER BY id""", (ps_code,))
         idx_rows = cur.fetchall()
         conn.close()
         indexed_paths = {os.path.normcase(os.path.normpath(_kb_abs(r[0]))) for r in idx_rows}
@@ -4642,7 +4642,7 @@ def get_ps_kb_files_status(ps_code, lang="pl"):
         cur = conn.cursor()
         cur.execute("""
             SELECT generated_at, connectors_count, fuses_count, relays_count
-            FROM zuken_ps_summaries WHERE ps_code = ?;
+            FROM zuken_ps_summaries WHERE ps_code = ? ORDER BY id;
         """, (ps_code,))
         row = cur.fetchone()
         conn.close()
@@ -6537,7 +6537,7 @@ def _diagnose_defect_impl(element="", typ="", opisProblem="", ps_code=None, clie
             circuit_sig_names = [r[0] for r in cur.execute(f"""
                 SELECT DISTINCT TRIM(signal_name) FROM zuken_connections
                 WHERE project_id IN ({ph}) AND COALESCE(TRIM(signal_name), '') != ''
-                  AND (from_device IN ({fph}) OR to_device IN ({fph}));
+                  AND (from_device IN ({fph}) OR to_device IN ({fph})) ORDER BY 1;
             """, r_conn_ids + full + full)]
     
     # Słowa kluczowe i mapowania na sygnały/aparaty Zuken
@@ -6710,7 +6710,7 @@ def _diagnose_defect_impl(element="", typ="", opisProblem="", ps_code=None, clie
             FROM solution_documents sd
             JOIN solutions s ON sd.solution_id = s.id
             JOIN records r ON s.record_id = r.id
-            WHERE r.id IN ({s_placeholders});
+            WHERE r.id IN ({s_placeholders}) ORDER BY sd.id;
         """, sol_ids)
         for r in cur.fetchall():
             doc = dict(r)
@@ -7130,7 +7130,7 @@ def get_available_ps_projects(lang="pl"):
     # 1. Projekty z tabeli zuken_ps_summaries
     cur.execute("""
         SELECT ps_code, project_name, client, connectors_count, fuses_count, relays_count, generated_at, source_files
-        FROM zuken_ps_summaries;
+        FROM zuken_ps_summaries ORDER BY id;
     """)
     summaries_map = {r["ps_code"]: dict(r) for r in cur.fetchall()}
 
@@ -7138,7 +7138,7 @@ def get_available_ps_projects(lang="pl"):
     cur.execute("""
         SELECT DISTINCT ps_codes, project_name, client
         FROM zuken_projects
-        WHERE ps_codes IS NOT NULL AND ps_codes != '';
+        WHERE ps_codes IS NOT NULL AND ps_codes != '' ORDER BY 1, 2, 3;
     """)
     db_projects = {}
     for r in cur.fetchall():
@@ -7240,7 +7240,7 @@ def _populate_ps_box_fuses(cur, ps_code):
         SELECT c.from_device, c.to_device, c.signal_name, c.signal
         FROM zuken_connections c JOIN zuken_projects p
           ON c.project_id = p.id
-        WHERE p.ps_codes = ?""", (ps_code,)):
+        WHERE p.ps_codes = ? ORDER BY c.id""", (ps_code,)):
         for dv in (fd, td):
             if dv:
                 dk = dv.rsplit('-', 1)[-1].rstrip("'\"")
@@ -7253,7 +7253,7 @@ def _populate_ps_box_fuses(cur, ps_code):
             continue
         _bpg = [r[0] for r in cur.execute("""
             SELECT page_number FROM zuken_pdf_sheets
-            WHERE schematic_id = ? AND raw_text LIKE '%A%'""",
+            WHERE schematic_id = ? AND raw_text LIKE '%A%' ORDER BY id""",
             (_bschem["id"],)).fetchall()]
         for pg in _bpg:
             for bx in _pdf_fuse_boxes(_bschem["id"], _bpath, pg,
@@ -7348,7 +7348,7 @@ def _socket_relay_pinmap(cur, schem_row, sock_dev, k_clean, conts,
             SELECT from_device, from_pin, to_device, to_pin, signal,
                    signal_name, wire_number
             FROM zuken_connections
-            WHERE from_device = ? OR to_device = ?;
+            WHERE from_device = ? OR to_device = ? ORDER BY id;
             """, (sock_dev, sock_dev)).fetchall():
         if _r["from_device"] == sock_dev:
             _p = _r["from_pin"]
@@ -7608,7 +7608,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                    i.article_number, i.supplier, i.description, i.local_image, i.category
             FROM zuken_bom_devices d
             JOIN zuken_bom_items i ON d.bom_item_id = i.id
-            WHERE i.project_id IN ({ph_bom});
+            WHERE i.project_id IN ({ph_bom}) ORDER BY d.id;
         """, bom_proj_ids)
         by_code = {}
         by_clean = {}
@@ -7685,7 +7685,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
             JOIN zuken_bom_devices d ON d.bom_item_id = i.id
             WHERE i.project_id IN ({ph_bom})
               AND (i.category = 'Bezpiecznik' OR i.description LIKE '%fuse%' OR i.description LIKE '%bezpiecz%')
-              AND i.description NOT LIKE '%fuse box%' AND i.description NOT LIKE '%gniazdo%' AND i.description NOT LIKE '%terminal%';
+              AND i.description NOT LIKE '%fuse box%' AND i.description NOT LIKE '%gniazdo%' AND i.description NOT LIKE '%terminal%' ORDER BY 1, 2, 3, 4, 5, 6;
         """, bom_proj_ids)
         fuse_rows = cur.fetchall()
 
@@ -7829,7 +7829,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
             JOIN zuken_bom_devices d ON d.bom_item_id = i.id
             WHERE i.project_id IN ({ph_bom})
               AND (i.category = 'Przekaźnik' OR i.description LIKE '%relay%' OR i.description LIKE '%przeka%'
-                   OR i.description LIKE '%stycznik%' OR d.device_code LIKE '%-K%' OR d.device_code LIKE '%REL-X%');
+                   OR i.description LIKE '%stycznik%' OR d.device_code LIKE '%-K%' OR d.device_code LIKE '%REL-X%') ORDER BY 1, 2, 3, 4, 5, 6;
         """, bom_proj_ids)
         relay_rows = cur.fetchall()
 
@@ -8027,7 +8027,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                 SELECT device_code, device_clean, contacts_json
                 FROM zuken_ps_relays
                 WHERE ps_code = ?
-                  AND (contacts_json IS NULL OR contacts_json IN ('', '[]'));
+                  AND (contacts_json IS NULL OR contacts_json IN ('', '[]')) ORDER BY id;
                 """, (ps_code,)).fetchall():
             _rg = _rel_geo.get(_rgd["device_clean"] or "") or {}
             _gcont = []
@@ -8067,7 +8067,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                         FROM zuken_connections
                         WHERE (from_device = ? OR to_device = ?)
                           AND (signal <> '' OR signal_name <> ''
-                               OR wire_number <> '');
+                               OR wire_number <> '') ORDER BY id;
                         """, (_cdev, _cdev)).fetchall():
                     if _pr["from_device"] == _cdev:
                         _cp = _pr["from_pin"]
@@ -8132,7 +8132,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
             SELECT device_code, device_clean, function, location
             FROM zuken_ps_relays
             WHERE ps_code = ? AND device_clean LIKE 'K%'
-              AND (contacts_json IS NULL OR contacts_json IN ('', '[]'));
+              AND (contacts_json IS NULL OR contacts_json IN ('', '[]')) ORDER BY id;
             """, (ps_code,)).fetchall()
         if _empty_k:
             _socks = cur.execute("""
@@ -8140,7 +8140,7 @@ def generate_ps_technical_summaries(ps_code, lang="pl"):
                        article_number, contacts_json
                 FROM zuken_ps_relays
                 WHERE ps_code = ? AND device_clean LIKE 'X%'
-                  AND contacts_json NOT IN ('', '[]') AND contacts_json IS NOT NULL;
+                  AND contacts_json NOT IN ('', '[]') AND contacts_json IS NOT NULL ORDER BY id;
                 """, (ps_code,)).fetchall()
             # przebieg 1: parowanie -K -> gniazdo
             _pairs = []
@@ -8545,7 +8545,7 @@ def _device_function_map(cur, bom_proj_ids):
         SELECT d.device_code, d.device_clean, d.function
         FROM zuken_bom_devices d
         JOIN zuken_bom_items i ON d.bom_item_id = i.id
-        WHERE i.project_id IN ({ph}) AND d.function IS NOT NULL AND d.function != '';
+        WHERE i.project_id IN ({ph}) AND d.function IS NOT NULL AND d.function != '' ORDER BY d.id;
     """, bom_proj_ids)
     clean_codes = {}
     for r in cur.fetchall():
@@ -8573,7 +8573,7 @@ def _device_bom_name_map(cur, bom_proj_ids):
         FROM zuken_bom_devices d
         JOIN zuken_bom_items i ON d.bom_item_id = i.id
         WHERE i.project_id IN ({ph})
-          AND COALESCE(TRIM(i.description), '') != '';
+          AND COALESCE(TRIM(i.description), '') != '' ORDER BY d.id;
     """, bom_proj_ids):
         clean = (r["device_clean"] or "").strip()
         desc = (r["description"] or "").strip()
@@ -8599,7 +8599,7 @@ def _splice_bom_devices(cur, bom_proj_ids):
         WHERE i.project_id IN ({ph})
           AND (i.description LIKE '%splice%' OR i.article_number LIKE '%splice%'
                OR i.description LIKE '%rozgał%' OR i.description LIKE '%spleiß%'
-               OR i.description LIKE '%verzweig%');
+               OR i.description LIKE '%verzweig%') ORDER BY d.id;
     """, bom_proj_ids):
         code = (r["device_code"] or "").strip()
         if code:
@@ -8912,7 +8912,7 @@ def _signal_node_map(cur, conn_proj_ids):
     for r in cur.execute(f"""
         SELECT signal, signal_name, from_device, from_pin, to_device, to_pin
         FROM zuken_connections
-        WHERE project_id IN ({ph}) AND COALESCE(TRIM(signal), '') != '';
+        WHERE project_id IN ({ph}) AND COALESCE(TRIM(signal), '') != '' ORDER BY id;
     """, conn_proj_ids):
         sig = (r["signal"] or "").strip()
         if not sig:
@@ -8941,7 +8941,7 @@ def _wire_number_nodes(cur, conn_proj_ids, wire_no):
     out = set()
     for r in cur.execute(f"""
         SELECT from_device, from_pin, to_device, to_pin FROM zuken_connections
-        WHERE project_id IN ({ph}) AND UPPER(TRIM(wire_number)) = UPPER(?);
+        WHERE project_id IN ({ph}) AND UPPER(TRIM(wire_number)) = UPPER(?) ORDER BY id;
     """, (*conn_proj_ids, wn)):
         for d, p in ((r["from_device"], r["from_pin"]), (r["to_device"], r["to_pin"])):
             if (d or "").strip():
@@ -9173,7 +9173,7 @@ def _bom_device_descriptions(cur, bom_ids, dev_clean):
         SELECT DISTINCT i.description, i.category
         FROM zuken_bom_devices d
         JOIN zuken_bom_items i ON i.id = d.bom_item_id
-        WHERE i.project_id IN ({ph}) AND UPPER(d.device_clean) = ?
+        WHERE i.project_id IN ({ph}) AND UPPER(d.device_clean) = ? ORDER BY 1, 2
     """, (*bom_ids, dev_clean.upper())):
         txt = " ".join(x for x in ((r["description"] or "").strip(),
                                    (r["category"] or "").strip()) if x)
@@ -9264,7 +9264,7 @@ def _relay_geometry_map(cur, adj, ps_code, dev_funcs, bom_names):
     try:
         rows = cur.execute("""
             SELECT device_code, device_clean, function FROM zuken_ps_relays
-            WHERE ps_code = ? AND (contacts_json IS NULL OR contacts_json IN ('', '[]'));
+            WHERE ps_code = ? AND (contacts_json IS NULL OR contacts_json IN ('', '[]')) ORDER BY id;
         """, (ps_code,)).fetchall()
     except Exception:
         rows = []
@@ -9297,7 +9297,7 @@ def _relay_geometry_map(cur, adj, ps_code, dev_funcs, bom_names):
     k_pages = {}
     for r in cur.execute("""
             SELECT symbol_clean, page_number FROM zuken_pdf_symbols
-            WHERE schematic_id = ? AND symbol_type = 'relay';""", (sid,)):
+            WHERE schematic_id = ? AND symbol_type = 'relay' ORDER BY id;""", (sid,)):
         kc = (r["symbol_clean"] or "").strip()
         if kc in relays:
             k_pages.setdefault(kc, set()).add(r["page_number"])
@@ -9474,13 +9474,13 @@ def _circuit_extend_adjacency(cur, adj, ps_code, dev_funcs=None, bom_names=None)
             rows = cur.execute(
                 "SELECT device_code, device_clean, function, article_number,"
                 " contacts_json, socket_code FROM zuken_ps_relays"
-                " WHERE ps_code = ?",
+                " WHERE ps_code = ? ORDER BY id",
                 (ps_code,)).fetchall()
         else:
             rows = cur.execute(
                 "SELECT device_code, device_clean, function, article_number,"
                 " contacts_json, socket_code"
-                " FROM zuken_ps_relays").fetchall()
+                " FROM zuken_ps_relays ORDER BY id").fetchall()
     except Exception:
         rows = []
     clean2dev = {}
@@ -9969,12 +9969,12 @@ def _circuit_extend_adjacency(cur, adj, ps_code, dev_funcs=None, bom_names=None)
         if ps_code:
             _attr_rows = cur.execute(
                 "SELECT device_code, device_clean, relay_type, description,"
-                " function, article_number FROM zuken_ps_relays WHERE ps_code = ?",
+                " function, article_number FROM zuken_ps_relays WHERE ps_code = ? ORDER BY id",
                 (ps_code,)).fetchall()
         else:
             _attr_rows = cur.execute(
                 "SELECT device_code, device_clean, relay_type, description,"
-                " function, article_number FROM zuken_ps_relays").fetchall()
+                " function, article_number FROM zuken_ps_relays ORDER BY id").fetchall()
         _attr = {}
         for _r in _attr_rows:
             _txt = " ".join(str(_r[k] or "") for k in
@@ -10492,7 +10492,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                 "SELECT device_clean, device_code, holder_code, rating, circuits"
                 " FROM zuken_ps_fuses"
                 " WHERE UPPER(device_clean) = ?"
-                "   AND (? = '' OR ps_code = ?)",
+                "   AND (? = '' OR ps_code = ?) ORDER BY id",
                 (dev_q, ps_code or "", ps_code or "")).fetchall()
         except Exception:
             fuse_rows = []
@@ -10670,7 +10670,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
         try:
             for r in cur.execute(
                     "SELECT device_clean, rating FROM zuken_ps_fuses"
-                    " WHERE (? = '' OR ps_code = ?)",
+                    " WHERE (? = '' OR ps_code = ?) ORDER BY id",
                     (ps_code or "", ps_code or "")):
                 rn = re.sub(r"[^0-9.,]", "", r["rating"] or "") \
                     .replace(",", ".").rstrip(".")
@@ -11728,7 +11728,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                        article_number, supplier
                 FROM zuken_ps_connectors
                 WHERE device_clean IN ({ph})
-                  AND (? = '' OR ps_code = ?)
+                  AND (? = '' OR ps_code = ?) ORDER BY id
             """, (*cleans, ps_code or "", ps_code or "")):
                 cm = conn_meta.setdefault(r["device_clean"], {})
                 if r["pin_count"] and not cm.get("pins"):
@@ -11753,7 +11753,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                 WHERE d.device_clean IN ({ph})
                   AND i.article_number IS NOT NULL AND TRIM(i.article_number) != ''
                   AND (? = '' OR p.ps_codes LIKE '%' || ? || '%')
-                ORDER BY p.revision_date DESC
+                ORDER BY p.revision_date DESC, p.id DESC, i.id, d.id
             """, (*cleans, ps_code or "", ps_code or "")):
                 # ten sam numer w innym systemie (=RLF-X303 obok =BOX+TWR-X303)
                 # to inne urządzenie — bierzemy tylko aparaty z toru
@@ -12088,7 +12088,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                     rated = {}
                     for r in cur_a.execute(
                             "SELECT device_clean, rating FROM zuken_ps_fuses"
-                            " WHERE (? = '' OR ps_code = ?)",
+                            " WHERE (? = '' OR ps_code = ?) ORDER BY id",
                             (ps_code or "", ps_code or "")):
                         rn = re.sub(r"[^0-9.,]", "",
                                     r["rating"] or "").replace(",", ".")
@@ -12220,13 +12220,13 @@ def get_ps_connector_types(ps_code):
         JOIN zuken_projects p ON i.project_id = p.id
         WHERE p.ps_codes LIKE '%' || ? || '%'
           AND i.article_number IS NOT NULL AND TRIM(i.article_number) != ''
-        ORDER BY p.revision_date DESC
+        ORDER BY p.revision_date DESC, p.id DESC, i.id, d.id
     """, (ps_code,)):
         halves.setdefault(r["device_code"], (r["article_number"], r["description"] or ""))
     items = []
     for r in conn.execute("""
         SELECT device_code, device_clean, pin_count, description, article_number, supplier
-        FROM zuken_ps_connectors WHERE ps_code = ?
+        FROM zuken_ps_connectors WHERE ps_code = ? ORDER BY id
     """, (ps_code,)):
         h = halves.get(r["device_code"])
         items.append({
@@ -12986,7 +12986,7 @@ def _ps_fuse_rails_raw(cur, conn_ids, ps_code, adj):
     fuse_info = {}
     for fr in cur.execute(
             "SELECT device_code, device_clean, rating"
-            " FROM zuken_ps_fuses WHERE ps_code = ?",
+            " FROM zuken_ps_fuses WHERE ps_code = ? ORDER BY id",
             ((ps_code or "").upper(),)):
         fuse_info.setdefault(fr["device_clean"], []).append(
             (fr["device_code"] or "", (fr["rating"] or "").strip()))
@@ -13878,7 +13878,7 @@ def _ps_fuse_rails(cur, conn_ids, ps_code, adj):
     try:
         for fr in cur.execute(
                 "SELECT device_clean, device_code, rating"
-                "  FROM zuken_ps_fuses WHERE ps_code = ?",
+                "  FROM zuken_ps_fuses WHERE ps_code = ? ORDER BY id",
                 ((ps_code or "").upper(),)):
             fuse_info.setdefault(fr[0], []).append(
                 (fr[1] or "", (fr[2] or "").strip()))
@@ -14195,7 +14195,8 @@ def _ps_block_devices(cur, bom_ids):
         for dc, desc in cur.execute(
                 "SELECT DISTINCT d.device_code, i.description"
                 " FROM zuken_bom_devices d JOIN zuken_bom_items i"
-                f"  ON i.id = d.bom_item_id WHERE i.project_id IN ({ph});",
+                f"  ON i.id = d.bom_item_id WHERE i.project_id IN ({ph})"
+                " ORDER BY 1, 2;",
                 list(bom_ids)):
             if dc and is_block_desc(desc):
                 out[dc] = desc
@@ -14567,7 +14568,7 @@ def _fuse_holder_fuses(cur, conn_ids, ps_code, adj, rails=None):
     try:
         for fr in cur.execute(
                 "SELECT device_clean, rating, fuse_type, holder_code"
-                "  FROM zuken_ps_fuses WHERE ps_code = ?",
+                "  FROM zuken_ps_fuses WHERE ps_code = ? ORDER BY id",
                 (ps_code or "",)):
             fc = (fr["device_clean"] or "").strip()
             if fc:
@@ -14699,7 +14700,7 @@ def _assistant_list_impl(ps_code, query, lang="pl"):
                            i.description
                     FROM zuken_bom_devices d
                     JOIN zuken_bom_items i ON i.id = d.bom_item_id
-                    WHERE i.project_id IN ({ph});""", bom_ids):
+                    WHERE i.project_id IN ({ph}) ORDER BY d.id;""", bom_ids):
                 code = (r["device_code"] or "").strip()
                 clean = ((r["device_clean"] or "").strip()
                          or clean_device_code(code) or code)
@@ -14845,7 +14846,7 @@ def get_ps_device_codes(ps_code):
         cur.execute(f"""
             SELECT DISTINCT d.device_code FROM zuken_bom_devices d
             JOIN zuken_bom_items i ON i.id = d.bom_item_id
-            WHERE i.project_id IN ({phb});
+            WHERE i.project_id IN ({phb}) ORDER BY 1;
         """, bom_ids)
         devs.update(r[0] for r in cur.fetchall() if r[0])
     conn.close()
@@ -15022,7 +15023,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
     if _schem and schem_path and pypdf is not None and os.path.exists(schem_path):
         cur.execute("""
             SELECT page_number, symbol_name FROM zuken_pdf_symbols
-            WHERE schematic_id = ? AND symbol_name LIKE '-F%';
+            WHERE schematic_id = ? AND symbol_name LIKE '-F%' ORDER BY id;
         """, (_schem["id"],))
         for pg, sname in cur.fetchall():
             if re.fullmatch(r"-F\d+", sname or ""):
@@ -15036,7 +15037,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
         ph_ru = ",".join("?" for _ in conn_proj_ids)
         cur.execute(f"""
             SELECT from_device, to_device FROM zuken_connections
-            WHERE project_id IN ({ph_ru});
+            WHERE project_id IN ({ph_ru}) ORDER BY id;
         """, conn_proj_ids)
         for fr_dev, to_dev in cur.fetchall():
             for a, b in ((fr_dev, to_dev), (to_dev, fr_dev)):
@@ -15240,7 +15241,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
         con_params = ()
         if con_format_ids:
             ph_cfmt = ",".join("?" for _ in con_format_ids)
-            con_prio = f"ORDER BY CASE WHEN project_id IN ({ph_cfmt}) THEN 0 ELSE 1 END"
+            con_prio = f"ORDER BY CASE WHEN project_id IN ({ph_cfmt}) THEN 0 ELSE 1 END, id"
             con_params = tuple(con_format_ids)
         cur.execute(f"""
             SELECT project_id, from_device, from_pin, to_device, to_pin, signal, signal_name,
@@ -15248,7 +15249,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
             FROM zuken_connections
             WHERE (from_device IN ({ph_devs}) OR to_device IN ({ph_devs}))
               AND project_id IN ({ph_conn})
-            {con_prio};
+            {con_prio or "ORDER BY id"};
         """, tuple(search_devs + search_devs + conn_proj_ids) + con_params)
 
         seen = {}
@@ -15319,7 +15320,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
                            wire_number, wire_color, cross_section, wire_type, length
                     FROM zuken_connections
                     WHERE (from_device IN ({ph_t}) OR to_device IN ({ph_t}))
-                      AND project_id IN ({ph_conn});
+                      AND project_id IN ({ph_conn}) ORDER BY id;
                 """, tuple(tgts) + tuple(tgts) + tuple(conn_proj_ids))
                 siblings = defaultdict(list)
                 for cr in cur.fetchall():
@@ -15453,7 +15454,7 @@ def _get_ps_fuses_impl(ps_code, search="", limit=100, offset=0, lang="pl"):
         cur.execute(f"""
             SELECT d.device_code, i.article_number, i.supplier, i.description
             FROM zuken_bom_devices d JOIN zuken_bom_items i ON i.id = d.bom_item_id
-            WHERE d.device_code IN ({ph_h});
+            WHERE d.device_code IN ({ph_h}) ORDER BY d.id;
         """, tuple(missing_holder))
         holder_bom = {}
         for hcode, hart, hsup, hdesc in cur.fetchall():
