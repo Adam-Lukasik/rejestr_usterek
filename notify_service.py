@@ -257,6 +257,7 @@ def overdue_digest(force=False):
 
 def _digest_scheduler():
     """Co godzinę sprawdza, czy wysłać digest (raz dziennie, po 7:00)."""
+    time.sleep(120)  # init_db musi zdążyć utworzyć tabele ticketów (wyścig startowy)
     while True:
         try:
             now = _dt.now()
