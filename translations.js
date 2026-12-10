@@ -145,6 +145,7 @@ const TRANSLATIONS = {
         type: "Typ zgłoszenia",
       },
       list: {
+        exportTitle: "Eksportuj widoczne zgłoszenia do CSV",
         count: "Zgłoszeń: {v}",
         empty: "Brak zgłoszeń dla wybranych filtrów.",
       },
@@ -1956,6 +1957,7 @@ const TRANSLATIONS = {
         type: "Ticket type",
       },
       list: {
+        exportTitle: "Export visible tickets to CSV",
         count: "Tickets: {v}",
         empty: "No tickets for the selected filters.",
       },
@@ -3766,6 +3768,7 @@ const TRANSLATIONS = {
         type: "Ticket-Typ",
       },
       list: {
+        exportTitle: "Sichtbare Tickets als CSV exportieren",
         count: "Tickets: {v}",
         empty: "Keine Tickets für die gewählten Filter.",
       },

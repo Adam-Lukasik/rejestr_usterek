@@ -19,7 +19,8 @@ PACK = OUT / "rejestr_usterek_serwer"
 
 CODE_FILES = [
     "app.py", "zuken_service.py", "backup_service.py", "schema_audit.py", "db_layer.py", "sync_service.py", "kb_sync_service.py", "server_main.py",
-    "rejestr_usterek.html", "translations.js",
+    "tickets_service.py", "notify_service.py",
+    "rejestr_usterek.html", "translations.js", "tickets.js",
 ]
 DOCKER_FILES = [
     "Dockerfile", "docker-compose.yml", "docker-compose.pg.yml", "docker-compose.pg.local.yml", "requirements-server.txt",

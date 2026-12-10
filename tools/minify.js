@@ -41,6 +41,17 @@ async function main() {
   if (jsOut.error) throw jsOut.error;
   fs.writeFileSync(path.join(OUT, "translations.js"), jsOut.code, "utf8");
   console.log(`[minify]   -> ${jsOut.code.length} znaków (${Math.round(100 * jsOut.code.length / jsSrc.length)}%)`);
+
+  const tkSrc = fs.readFileSync(path.join(ROOT, "tickets.js"), "utf8");
+  console.log(`[minify] tickets.js: ${tkSrc.length} znaków`);
+  const tkOut = await terser.minify(tkSrc, {
+    compress: { passes: 2 },
+    mangle: false, // funkcje tk* wołane z inline HTML przez onclick
+    format: { comments: false },
+  });
+  if (tkOut.error) throw tkOut.error;
+  fs.writeFileSync(path.join(OUT, "tickets.js"), tkOut.code, "utf8");
+  console.log(`[minify]   -> ${tkOut.code.length} znaków (${Math.round(100 * tkOut.code.length / tkSrc.length)}%)`);
 }
 
 main().catch((e) => {

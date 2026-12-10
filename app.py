@@ -151,7 +151,7 @@ app = Flask(__name__)
 # Limit uploadu dla paczek synchronizacyjnych / backupów (baza + Baza wiedzy)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024
 
-VERSION = "3.0.2"
+VERSION = "4.0.0"
 # Epoka danych Zuken: podbić, gdy wydanie wymaga ponownej generacji
 # zestawień + skanu kontroli schematów (nowe/zmienione detektory,
 # format cache PDF, łatki itd.). Zwykłe poprawki UI/tekstów -> bez zmiany.
@@ -4260,6 +4260,88 @@ def api_departments_delete(dept_id):
     return jsonify({"status": "ok"})
 
 # ── Administracja zgłoszeń: pola zgłoszeniowe użytkowników + konta operatorów ─
+
+@app.route("/api/tickets/export", methods=["GET"])
+def api_tickets_export():
+    """CSV zgłoszeń wg filtrów jak na liście (UTF-8 BOM, ';')."""
+    if not _require_server_mode():
+        return _not_server_resp()
+    user = get_current_user()
+    if not user:
+        return jsonify({"error": smsg("sessionExpired")}), 401
+    a = request.args
+    status = a.get("status") or None
+    if status and "," in status:
+        status = [s for s in status.split(",") if s]
+    mine = a.get("mine")
+    assignee = a.get("assignee_id") or None
+    watcher = a.get("watcher_id") or None
+    created_by = a.get("created_by") or None
+    if mine == "assignee":
+        assignee = user["id"]
+    elif mine == "watcher":
+        watcher = user["id"]
+    elif mine == "created":
+        created_by = user["id"]
+    rows = tickets_service.list_tickets(
+        status=status,
+        department=a.get("department") or None,
+        type_key=a.get("type") or None,
+        priority=a.get("priority") or None,
+        assignee_id=assignee,
+        watcher_id=watcher,
+        created_by=created_by,
+        project_ps=a.get("project_ps") or None,
+        record_id=a.get("record_id") or None,
+        q=a.get("q") or None,
+        due_from=a.get("due_from") or None,
+        due_to=a.get("due_to") or None,
+        overdue=a.get("overdue") in ("1", "true"),
+        summary=False,
+    )
+    types = {tp["key"]: tp for tp in tickets_service.get_ticket_types()}
+    depts = {d["key"]: d for d in tickets_service.list_departments(active_only=False)}
+    import csv, io as _io
+    buf = _io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    lang = _app_lang()
+    headers = {
+        "pl": ["Numer", "Typ", "Tytuł", "Dział", "Status", "Priorytet",
+               "Wykonawca", "Termin", "Projekt", "Zgłosił", "Utworzono",
+               "Zamknięto", "Opis"],
+        "en": ["Number", "Type", "Title", "Department", "Status", "Priority",
+               "Assignee", "Due date", "Project", "Reported by", "Created",
+               "Closed", "Description"],
+        "de": ["Nummer", "Typ", "Titel", "Abteilung", "Status", "Priorität",
+               "Bearbeiter", "Frist", "Projekt", "Gemeldet von", "Erstellt",
+               "Geschlossen", "Beschreibung"],
+    }
+    status_lbl = {
+        "pl": {"new": "Nowy", "in_progress": "W realizacji", "verification": "Weryfikacja",
+               "closed": "Zamknięty", "rejected": "Odrzucony", "on_hold": "Wstrzymany"},
+        "en": {"new": "New", "in_progress": "In progress", "verification": "Verification",
+               "closed": "Closed", "rejected": "Rejected", "on_hold": "On hold"},
+        "de": {"new": "Neu", "in_progress": "In Bearbeitung", "verification": "Prüfung",
+               "closed": "Geschlossen", "rejected": "Abgelehnt", "on_hold": "Angehalten"},
+    }
+    w.writerow(headers.get(lang, headers["pl"]))
+    sl = status_lbl.get(lang, status_lbl["pl"])
+    for r in rows:
+        tp = types.get(r["type"], {})
+        dp = depts.get(r["department"], {})
+        type_lbl = tp.get(lang) or tp.get("pl") or tp.get("label") or r["type"]
+        w.writerow([
+            r["number"], type_lbl, r["title"],
+            dp.get("name") or r["department"], sl.get(r["status"], r["status"]),
+            r["priority"], r.get("assignee_name") or "", r.get("due_date") or "",
+            r.get("project_ps") or "", r.get("creator_name") or "",
+            (r.get("created") or "")[:16], (r.get("closed_at") or "")[:16],
+            (r.get("description") or "").replace(chr(10), " ").replace(chr(13), " ").strip(),
+        ])
+    data = buf.getvalue().encode("utf-8-sig")
+    return Response(data, mimetype="text/csv", headers={
+        "Content-Disposition": 'attachment; filename="zgloszenia.csv"'})
+
 
 @app.route("/api/tickets/webhook-test", methods=["POST"])
 def api_tickets_webhook_test():

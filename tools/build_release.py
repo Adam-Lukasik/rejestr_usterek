@@ -35,7 +35,7 @@ UPDATER_CACHE = os.path.join(BUILD_DIR, "updater")
 VENV_PY = os.path.join(BASE_DIR, "venv", "Scripts", "python.exe")
 PYTHON = VENV_PY if os.path.exists(VENV_PY) else sys.executable
 
-APP_FILES = ("rejestr_usterek.html", "translations.js")
+APP_FILES = ("rejestr_usterek.html", "translations.js", "tickets.js")
 
 
 def sh(cmd, **kw):
@@ -160,6 +160,7 @@ def main():
             "--include-package-data=pypdfium2",
             f"--include-data-files={os.path.join(STAGE_DIR, 'rejestr_usterek.html')}=rejestr_usterek.html",
             f"--include-data-files={os.path.join(STAGE_DIR, 'translations.js')}=translations.js",
+            f"--include-data-files={os.path.join(STAGE_DIR, 'tickets.js')}=tickets.js",
             f"--include-data-dir={os.path.join(BASE_DIR, 'migrations')}=migrations",
             f"--include-data-files={os.path.join(BASE_DIR, 'SumatraPDF.exe')}=SumatraPDF.exe",
         ]

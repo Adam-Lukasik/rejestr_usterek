@@ -736,6 +736,51 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Serwer wymaga `fonttools` (w `docker/requirements-server.txt`) — bez niego pypdf spamuje warningami
   i gorzej ekstrahuje tekst z części fontów; lokalny WinPython ma go zawsze, obraz Dockera nie miał.
 
+## System Zgłoszeń (tickety ECR/ECN/zadanie/usterka produkcyjna, v4.0)
+
+- **Tylko serwer centralny** (`RU_SERVER=1`): endpointy `/api/tickets*` i
+  `/api/departments*` zwracają 403 na standalone, frontend ukrywa sekcję menu.
+  Tabele ticketów świadomie POZA sync_service (hub-only, nie replikują się).
+- **Backend**: `tickets_service.py` (logika, numeracja per typ+rok w app_state,
+  workflow z TRANSITIONS, audit w ticket_events), `notify_service.py` (Teams,
+  kolejka+wątek+retry, płaski JSON pod Power Automate). Endpointy w app.py.
+- **Frontend**: osobny `tickets.js` (odstępstwo od jednoplikowej konwencji —
+  jak translations.js; serwowany przez `/tickets.js`, w minify.js/build_release/
+  build_server_pack). Widoki: kanban (drag&drop z walidacją can.move_to,
+  auto-refresh 15 s), kalendarz miesiąc/tydzień, lista z eksportem CSV,
+  administracja. Routing `#ticket=<id>` (deep linki z powiadomień).
+- **Uprawnienia — rozdzielenie administracji** (bariera organizacyjna,
+  nie twarda granica): rola (admin/technik/podglad/operator) ≠ flaga
+  `is_ticket_admin` ≠ `is_manager`+department. Admin rejestru NIE kasuje
+  ticketów bez flagi; ticket admin NIE zarządza kontami rejestru (ma tylko
+  PATCH pól zgłoszeniowych użytkowników i POST kont operatorów — rola
+  wymuszona). Bootstrap: admin rejestru nadaje pierwszą flagę w edycji konta.
+- **Rola `operator`**: dostęp tylko do zgłoszeń; `_operator_guard`
+  (before_request, whitelist) zwraca 403 dla API rejestru. Frontend: operator
+  widzi wyłącznie sekcję Zgłoszenia, ląduje na kanban/liście, polling
+  rejestru pomijany.
+- **Użytkownicy**: nowe kolumny users — department, is_manager, teams_webhook,
+  is_ticket_admin (migracja w init tickets_service). create/update_user
+  przyjmują te pola; panel admina rejestru ma sekcję Systemu Zgłoszeń.
+- **Powiadomienia Teams**: webhook per osoba (users.teams_webhook) i dział
+  (departments.webhook_url + notify_new). Zdarzenia: ticket_assigned,
+  ticket_new_in_dept, tickets_overdue_digest (raz dziennie po 7:00,
+  app_state.tickets_digest_last), webhook_test. Deep linki wymagają
+  publicznego URL — app_state `tickets_public_url` (UI w zakładce Działy).
+  Instrukcja flow: `docs/teams_powiadomienia.md`.
+- **Integracja z rejestrem**: przycisk „Utwórz zgłoszenie" w detalu usterki
+  (prefill: typ usterka_prod, tytuł klient+model+kategoria, opis, PS,
+  record_id); powiązane tickety w detalu usterki (record_id); link zwrotny
+  w tickecie otwiera usterkę.
+- **Testy**: `python-embed\WPy64-312101\python\python.exe test_tickets.py`
+  (startuje server_main.py na tymczasowym katalogu; mock-webhook HTTP
+  rejestruje payloady). CDP UI: dev_server_5099 + tools/cdp_ui_check.js.
+  Uwaga: dev_server_5099 NIE woła init_db — na świeżym RU_DATA_DIR zainicjować
+  raz przez `python -c "from app import init_db; init_db()"`.
+- **Pułapka Windows**: kill tylko przez taskkill/PID albo kill_shell —
+  dwa procesy potrafią się podpiąć pod ten sam port 5099 (SO_REUSEADDR)
+  i serwować STARY kod mimo restartu (objaw: /api/version stare).
+
 ## Weryfikacja
 
 - `node check_i18n.js` — kompletność tłumaczeń

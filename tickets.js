@@ -286,6 +286,18 @@ async function tkRenderList() {
   if (!host || !TK.inited) return;
   host.innerHTML = tkFilterBarHtml('tkl', { status: true, project: true }) +
     `<div id="tkl-body" style="flex:1; overflow-y:auto; padding:14px 20px;"></div>`;
+  // przycisk eksportu CSV przy liczniku
+  const cntSpan = host.querySelector('#tkl-count');
+  if (cntSpan && !document.getElementById('tkl-export')) {
+    const btn = document.createElement('button');
+    btn.id = 'tkl-export';
+    btn.className = 'btn-secondary-action';
+    btn.style.cssText = 'padding:5px 10px; font-size:12px; margin-left:8px;';
+    btn.textContent = '⬇ CSV';
+    btn.title = t('tickets.list.exportTitle');
+    btn.onclick = tkExportCsv;
+    cntSpan.parentNode.insertBefore(btn, cntSpan);
+  }
   document.getElementById('tkl-apply').onclick = () => { tkReadFilters('tkl', { status: true, project: true }); tkRenderListRows(); };
   document.getElementById('tkl-q').addEventListener('keydown', e => {
     if (e.key === 'Enter') { tkReadFilters('tkl', { status: true, project: true }); tkRenderListRows(); }
@@ -340,6 +352,12 @@ async function tkRenderListRows() {
       </tr>`;
     }).join('')}</tbody>
   </table>`;
+}
+
+function tkExportCsv() {
+  const qs = tkFilterQuery();
+  const url = '/api/tickets/export' + (qs ? '?' + qs : '') + (qs ? '&' : '?') + 'token=' + encodeURIComponent(STATE.authToken || '');
+  window.open(url, '_blank');
 }
 
 /* ── Formularz tworzenia/edycji ticketu ──────────────────────────────────── */
