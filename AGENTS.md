@@ -614,6 +614,13 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   requirements-server.txt (bez pywebview), config.docker.json (HOST 0.0.0.0), INSTRUKCJA_DLA_IT.txt.
 - `python tools/build_server_pack.py` → `build/server/rejestr_usterek_serwer_v<VERSION>.zip`
   (plaski układ dla Dockerfile, ~360 KB; VERSION brany regexem z app.py).
+- Docker Desktop CLI: jest w PATH użytkownika (dodał instalator), ale sesje/procesy
+  uruchomione PRZED instalacją go nie widzą — fallback:
+  `C:\Users\adamj\AppData\Local\Programs\DockerDesktop\resources\bin`.
+  Lokalne testy: kontenery `rejestr-usterek` (wolumen `build/server/rejestr_usterek_serwer`
+  → `/app`, port 127.0.0.1:5050, PG przez `rejestr-usterek-db` postgres:15) — rebuild paczki
+  (`build_server_pack.py`, NIGDY nie rusza `data/`) + `docker restart rejestr-usterek`
+  wystarczy do przetestowania nowej wersji serwera.
 - Klienci: przeglądarka `http://serwer:5050` lub portable exe z `"server_url"` w
   `desktop_config.json` — wtedy klient jest thin-clientem (bez lokalnej bazy).
 
