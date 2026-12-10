@@ -3135,6 +3135,38 @@
   </div>
 </div>
 
+<!-- ════════════ MODAL: LOGOWANIE DO SERWERA SYNCHRONIZACJI ════════════ -->
+<div class="modal-backdrop" id="modal-server-auth" style="display:none; z-index:10060;">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-header">
+      <h3 data-i18n="ui.serverAuth.title">Logowanie do serwera synchronizacji</h3>
+      <button class="btn-close-modal" onclick="closeModal('modal-server-auth')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:13px; color:var(--text-muted); margin-top:0;" data-i18n="ui.serverAuth.info">Synchronizacja wymaga konta administratora na serwerze. Hasło nie jest nigdzie zapisywane — serwer zapamiętuje tylko token sesji (jak przeglądarka), więc zmiana hasła nie przerywa synchronizacji.</p>
+      <form id="form-server-auth">
+        <div class="form-group">
+          <label data-i18n="ui.serverAuth.url">Adres serwera</label>
+          <input type="text" id="sa-url" placeholder="http://192.168.1.10:5050" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label data-i18n="ui.serverAuth.username">Login administratora</label>
+          <input type="text" id="sa-username" required autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label data-i18n="ui.serverAuth.password">Hasło na serwerze</label>
+          <input type="password" id="sa-password" required autocomplete="off">
+        </div>
+        <div id="sa-error" style="display:none; color:#dc2626; font-size:12px; margin-bottom:8px;"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+          <button type="button" class="btn-secondary-action" onclick="closeModal('modal-server-auth')" data-i18n="ui.common.cancel">Anuluj</button>
+          <button type="submit" class="btn-primary-action" data-i18n="ui.serverAuth.submit">Zaloguj i synchronizuj</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <!-- ════════════ MODAL: WIELOKROTNY WYBÓR PROJEKTÓW PS ════════════ -->
 <div class="modal-backdrop" id="modal-multi-ps" style="display:none;">
   <div class="modal-box">
@@ -9585,13 +9617,51 @@ async function checkUpdateStatus() {
   } catch(e) {}
 }
 
-async function syncKb(silent = false) {
+let _srvAuthRetry = null;
+
+function isSrvAuthErr(e) {
+  return e && (e.message === 'serverAuthRequired' || e.message === 'serverAuthInvalid');
+}
+
+function serverAuthPrompt(retryFn, opts = {}) {
+  _srvAuthRetry = retryFn;
+  const urlEl = document.getElementById('sa-url');
+  if (urlEl && !urlEl.value) urlEl.value = localStorage.getItem('ru_sync_url') || '';
+  const u = document.getElementById('sa-username');
+  if (u) u.value = (STATE.activeUser && STATE.activeUser.username) || '';
+  const err = document.getElementById('sa-error');
+  if (err) {
+    err.style.display = opts.invalid ? 'block' : 'none';
+    err.textContent = opts.invalid ? t('ui.serverAuth.invalid') : '';
+  }
+  openModal('modal-server-auth');
+  setTimeout(() => document.getElementById('sa-password')?.focus(), 50);
+}
+
+document.getElementById('form-server-auth')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const creds = {
+    url: document.getElementById('sa-url').value.trim(),
+    username: document.getElementById('sa-username').value.trim(),
+    password: document.getElementById('sa-password').value
+  };
+  if (creds.url) localStorage.setItem('ru_sync_url', creds.url);
+  document.getElementById('sa-password').value = '';
+  closeModal('modal-server-auth');
+  if (_srvAuthRetry) {
+    const f = _srvAuthRetry;
+    _srvAuthRetry = null;
+    f(creds);
+  }
+});
+
+async function syncKb(silent = false, creds = null) {
   const el = document.getElementById('kb-sync-status');
   const btn = document.getElementById('btn-kb-sync');
   try {
     if (btn) btn.disabled = true;
     if (el && !silent) el.textContent = t('ui.backup.kbSyncWorking');
-    const r = await apiCall('/api/kb-sync', 'POST', {});
+    const r = await apiCall('/api/kb-sync', 'POST', creds || {});
     let msg;
     if (r.hub) {
       const h = r.hub;
@@ -9609,8 +9679,14 @@ async function syncKb(silent = false) {
       el.textContent += '  ⚠ ' + r.errors[0];
     }
   } catch(e) {
-    if (el) el.textContent = t('js.backup.errUpdate', { v: e.message });
-    if (!silent) showToast(t('js.backup.errUpdate', { v: e.message }), 'error');
+    if (isSrvAuthErr(e)) {
+      const m = t('ui.serverAuth.needed');
+      if (el) el.textContent = m;
+      if (!silent) serverAuthPrompt((c) => syncKb(false, c), { invalid: e.message === 'serverAuthInvalid' });
+    } else {
+      if (el) el.textContent = t('js.backup.errUpdate', { v: e.message });
+      if (!silent) showToast(t('js.backup.errUpdate', { v: e.message }), 'error');
+    }
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -9618,13 +9694,13 @@ async function syncKb(silent = false) {
 
 document.getElementById('btn-kb-sync')?.addEventListener('click', () => syncKb(false));
 
-async function syncData() {
+async function syncData(creds = null) {
   const el = document.getElementById('data-sync-status');
   const btn = document.getElementById('btn-data-sync');
   try {
     if (btn) btn.disabled = true;
     if (el) el.textContent = t('ui.backup.dataSyncWorking');
-    const r = await apiCall('/api/sync/run', 'POST', {});
+    const r = await apiCall('/api/sync/run', 'POST', creds || {});
     let msg = t('ui.backup.dataSyncDone', { p: r.pushed || 0, l: r.pulled || 0, c: ((r.report || {}).conflicts || []).length });
     if (r.kb) {
       msg += ' ' + t('ui.backup.dataSyncKbDone', {
@@ -9636,15 +9712,21 @@ async function syncData() {
     if (el) el.textContent = msg;
     showToast(msg, r.status === 'partial' ? 'info' : 'success');
   } catch(e) {
-    const m = (e.message || '') === 'sync_not_configured' ? t('ui.backup.dataSyncNoCfg') : t('js.backup.errUpdate', { v: e.message });
-    if (el) el.textContent = m;
-    showToast(m, 'error');
+    if (isSrvAuthErr(e)) {
+      const m = t('ui.serverAuth.needed');
+      if (el) el.textContent = m;
+      serverAuthPrompt((c) => syncData(c), { invalid: e.message === 'serverAuthInvalid' });
+    } else {
+      const m = (e.message || '') === 'sync_not_configured' ? t('ui.backup.dataSyncNoCfg') : t('js.backup.errUpdate', { v: e.message });
+      if (el) el.textContent = m;
+      showToast(m, 'error');
+    }
   } finally {
     if (btn) btn.disabled = false;
   }
 }
 
-document.getElementById('btn-data-sync')?.addEventListener('click', syncData);
+document.getElementById('btn-data-sync')?.addEventListener('click', () => syncData());
 
 document.getElementById('btn-backup-restore')?.addEventListener('click', () => {
   document.getElementById('input-backup-restore')?.click();

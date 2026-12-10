@@ -717,6 +717,16 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   (`kb_manifest.json` na udziale) — zostaje jako fallback. Po synchronizacji serwer sam indeksuje projekty
   dotknięte uploadem/usunięciami; klient indeksuje lokalnie tylko to, co pobrał (`pulled_ps`/`pulled_components`).
   Wynik w polu `hub` odpowiedzi; UI: przycisk „Synchronizuj Bazę Wiedzy” w ustawieniach kopii obok sync danych.
+- Autoryzacja klienta do serwera sync (od grudnia 2026): hasło NIE jest trzymane w secrets.json.
+  `_server_sync_auth(data, user)` w app.py rozwiązuje dostęp w kolejności: login/hasło z żądania (modal)
+  → SYNC.USER/PASSWORD z config/secrets (opcjonalne) → hasło przechwycone przy logowaniu do aplikacji
+  (`_LOGIN_PW_CACHE`, wyłącznie pamięć procesu) → zapamiętany token serwera w `DATA_DIR/.server_sync_auth.json`
+  (gitignored; token 30-dniowy jak w przeglądarce — zmiana hasła go NIE unieważnia, bo aplikacja nie kasuje
+  tokenów przy zmianie hasła). Brak danych → 401 `serverAuthRequired`, złe hasło → 401 `serverAuthInvalid`;
+  frontend wtedy otwiera modal `modal-server-auth` (adres serwera w localStorage `ru_sync_url`) i ponawia
+  synchronizację z podanymi danymi. Uwaga: hasła użytkowników NIE synchronizują się między instancjami
+  (strategia users = tylko dopisywanie) — konto musi istnieć na serwerze; po pierwszym zalogowaniu token
+  przejmuje obsługę, więc rozjazd haseł przestaje mieć znaczenie do wygaśnięcia/odwołania tokena.
 - Indeksowanie KB na PG — znalezione w pilocie różnice silników (naprawione): podzapytanie w `FROM (...)`
   MUSI mieć alias (SQLite nie wymaga); porównanie `file_mtime IS ?` nie działa z parametrem — obecnie
   `COALESCE(file_mtime,-1) = ?` z wartownikiem `-1` dla braku mtime (spójne z INSERT, który zapisuje surowe NULL).

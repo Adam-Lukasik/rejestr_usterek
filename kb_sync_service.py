@@ -225,7 +225,7 @@ def trash_path(data_dir, rel, batch):
     os.makedirs(os.path.dirname(full), exist_ok=True)
     return full
 
-def sync_with_server(base_url, username, password, kb_dir, data_dir, process=True, progress=None):
+def sync_with_server(base_url, username, password, kb_dir, data_dir, process=True, progress=None, token=None):
     """Synchronizuje drzewo plikow z hubem. Zwraca liczniki, konflikty i bledy."""
     base_url = base_url.rstrip("/")
     if not os.path.isdir(kb_dir):
@@ -236,7 +236,7 @@ def sync_with_server(base_url, username, password, kb_dir, data_dir, process=Tru
     baseline = dict((state.get("files") or {}))
 
     local = scan_kb(kb_dir, cache=baseline)
-    hub = HubClient(base_url, login(base_url, username, password))
+    hub = HubClient(base_url, token or login(base_url, username, password))
     remote_manifest = hub.manifest()
     remote = dict(remote_manifest.get("files") or {})
     actions, conflicts, unchanged = plan_sync(baseline, local, remote)

@@ -419,6 +419,16 @@ const TRANSLATIONS = {
       generatingWait: "Trwa analizowanie plików XLSX i generowanie zestawień..."
     },
     ui: {
+      serverAuth: {
+        title: "Logowanie do serwera synchronizacji",
+        info: "Synchronizacja wymaga konta administratora na serwerze. Hasło nie jest nigdzie zapisywane — program zapamiętuje tylko token sesji (jak przeglądarka), więc późniejsza zmiana hasła nie przerywa synchronizacji.",
+        url: "Adres serwera",
+        username: "Login administratora",
+        password: "Hasło na serwerze",
+        submit: "Zaloguj i synchronizuj",
+        invalid: "Nieprawidłowy login lub hasło do serwera. Uwaga: hasło na serwerze może być inne niż w tym programie.",
+        needed: "Wymagane zalogowanie do serwera synchronizacji.",
+      },
       upd: {
         refreshTitle: "Aktualizacja danych projektów",
         refreshHint: "Po aktualizacji programu trzeba ponownie wygenerować zestawienia i przeskanować projekty — inaczej kontrola schematów pokazuje stare wyniki.",
@@ -2039,6 +2049,16 @@ const TRANSLATIONS = {
       generatingWait: "Analyzing XLSX files and compiling lists..."
     },
     ui: {
+      serverAuth: {
+        title: "Sign in to the synchronization server",
+        info: "Synchronization requires an administrator account on the server. The password is never stored — the app only remembers the session token (like a browser), so a later password change does not break synchronization.",
+        url: "Server address",
+        username: "Administrator login",
+        password: "Password on the server",
+        submit: "Sign in and synchronize",
+        invalid: "Invalid server login or password. Note: the password on the server may differ from the one in this app.",
+        needed: "Sign-in to the synchronization server is required.",
+      },
       upd: {
         refreshTitle: "Refreshing project data",
         refreshHint: "After a program update the summaries and schematic audit need to be regenerated — otherwise the audit shows stale results.",
@@ -3658,6 +3678,16 @@ const TRANSLATIONS = {
       generatingWait: "XLSX-Dateien werden analysiert und Listen erstellt..."
     },
     ui: {
+      serverAuth: {
+        title: "Anmeldung am Synchronisationsserver",
+        info: "Die Synchronisation erfordert ein Administratorkonto auf dem Server. Das Passwort wird nirgends gespeichert — das Programm merkt sich nur das Sitzungstoken (wie ein Browser), daher unterbricht eine spätere Passwortänderung die Synchronisation nicht.",
+        url: "Serveradresse",
+        username: "Administrator-Login",
+        password: "Passwort auf dem Server",
+        submit: "Anmelden und synchronisieren",
+        invalid: "Ungültiger Server-Login oder Passwort. Hinweis: Das Passwort auf dem Server kann von dem in diesem Programm abweichen.",
+        needed: "Anmeldung am Synchronisationsserver erforderlich.",
+      },
       upd: {
         refreshTitle: "Projektdaten aktualisieren",
         refreshHint: "Nach einem Programm-Update müssen die Zusammenstellungen neu erzeugt und die Schaltplanprüfung erneut ausgeführt werden — sonst zeigt sie veraltete Ergebnisse.",

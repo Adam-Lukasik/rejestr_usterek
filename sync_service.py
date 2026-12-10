@@ -580,10 +580,11 @@ def login(base, username, password):
     return r["token"]
 
 
-def sync_once(conn, base, username, password, max_bytes=3_000_000, log=print):
+def sync_once(conn, base, username, password, max_bytes=3_000_000, log=print, token=None):
     """Push lokalnych zmian, potem pull zmian serwera. conn: połączenie z lokalną bazą (po install())."""
     base = base.rstrip("/")
-    token = login(base, username, password)
+    if not token:
+        token = login(base, username, password)
     me = instance_id(conn)
     info = _http("GET", base + "/api/sync/info", token)
     if info.get("instance_id") == me:

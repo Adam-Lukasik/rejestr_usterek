@@ -1516,15 +1516,20 @@ def api_kb_sync():
     sha256 dla plików już zsynchronizowanych (Baza wiedzy ma setki MB).
     Usunięte pliki przenoszone do DATA_DIR/.kb_removed/ zamiast kasowania.
     """
+    data = request.get_json(silent=True) or {}
     sync_cfg = CFG.get("SYNC") or {}
-    sync_url = (sync_cfg.get("URL") or "").strip()
+    sync_url = (data.get("url") or sync_cfg.get("URL") or "").strip()
     if sync_url:
-        if not _admin_required():
+        admin = _admin_required()
+        if not admin:
             return jsonify({"error": smsg("adminRequired")}), 403
+        auth = _server_sync_auth(data, admin)
+        if auth.get("error"):
+            return jsonify({"error": auth["error"]}), auth["status"]
         try:
             kb = kb_sync_service.sync_with_server(
-                sync_url, sync_cfg.get("USER") or "", sync_cfg.get("PASSWORD") or "",
-                zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True)
+                auth["url"], auth["username"], auth["password"],
+                zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True, token=auth["token"])
             if kb.get("pulled_ps") or kb.get("pulled_components"):
                 kb["local_processing"] = _start_kb_processing(
                     kb.get("pulled_ps") or [], kb.get("pulled_components"), lang=_app_lang())
@@ -1690,6 +1695,8 @@ def auth_login():
     if not verify_password(password, user["password_hash"], user["salt"]):
         conn.close()
         return jsonify({"error": smsg("badLogin")}), 401
+
+    _LOGIN_PW_CACHE[user["username"].lower()] = password
 
     # Wygeneruj token (ważny np. 30 dni)
     token = secrets.token_urlsafe(32)
@@ -5488,26 +5495,107 @@ def api_sync_push():
         conn.close()
 
 
+# ── Autoryzacja do serwera synchronizacji ──
+# Hasło z logowania do aplikacji jest trzymane wyłącznie w pamięci procesu
+# (nigdy na dysku); token serwera sync jest zapamiętywany w DATA_DIR jak
+# ciasteczko (.server_sync_auth.json) — zmiana hasła go nie unieważnia.
+_LOGIN_PW_CACHE = {}
+_SRV_AUTH_PATH = os.path.join(DATA_DIR, ".server_sync_auth.json")
+
+
+def _srv_auth_store():
+    try:
+        with open(_SRV_AUTH_PATH, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _srv_auth_save(store):
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".srvauth-", dir=DATA_DIR)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(store, f)
+        os.replace(tmp, _SRV_AUTH_PATH)
+    except Exception:
+        pass
+
+
+def _srv_token_valid(url, token):
+    """True = token działa, False = odrzucony (401/403), None = błąd sieci."""
+    try:
+        req = urllib.request.Request(url + "/api/auth/me",
+                                     headers={"Authorization": "Bearer " + token})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return r.status == 200
+    except urllib.error.HTTPError as e:
+        return False if e.code in (401, 403) else None
+    except Exception:
+        return None
+
+
+def _server_sync_auth(data, user):
+    """Rozwiązuje dostęp do serwera synchronizacji dla żądania.
+
+    Kolejność: dane z żądania (modal) -> SYNC w config/secrets -> hasło z
+    bieżącego logowania admina (pamięć) -> token zapamiętany na dysku.
+    Zwraca dict {url, username, password, token} albo {error, status}.
+    """
+    cfg = CFG.get("SYNC") or {}
+    url = (data.get("url") or cfg.get("URL") or "").strip().rstrip("/")
+    if not url:
+        return {"error": "sync_not_configured", "status": 400}
+    su = (data.get("username") or cfg.get("USER") or "").strip()
+    sp = data.get("password") or cfg.get("PASSWORD") or ""
+    if not su and user and user.get("role") == "admin":
+        su = (user.get("username") or "").strip()
+    if su and not sp:
+        sp = _LOGIN_PW_CACHE.get(su.lower()) or ""
+    if not su:
+        return {"error": "serverAuthRequired", "status": 401}
+    key = url + "|" + su.lower()
+    store = _srv_auth_store()
+    tok = (store.get(key) or {}).get("token") or ""
+    if tok:
+        valid = _srv_token_valid(url, tok)
+        if valid:
+            return {"url": url, "username": su, "password": sp, "token": tok}
+        if valid is False:
+            store.pop(key, None)
+            _srv_auth_save(store)
+    if not sp:
+        return {"error": "serverAuthRequired", "status": 401}
+    try:
+        tok = kb_sync_service.login(url, su, sp)
+    except RuntimeError:
+        return {"error": "serverAuthInvalid", "status": 401}
+    except Exception as e:
+        return {"error": str(e), "status": 502}
+    store[key] = {"token": tok, "obtained_at": _dt.now().isoformat(timespec="seconds")}
+    _srv_auth_save(store)
+    return {"url": url, "username": su, "password": sp, "token": tok}
+
+
 @app.route("/api/sync/run", methods=["POST"])
 def api_sync_run():
     """Uruchamia synchronizację z serwerem z konfiguracji (SYNC_SERVER_URL/USER/PASSWORD w secrets.json)."""
-    if not _admin_required():
+    admin = _admin_required()
+    if not admin:
         return jsonify({"error": smsg("adminRequired")}), 403
-    cfg = CFG.get("SYNC") or {}
     data = request.get_json(silent=True) or {}
-    url = (data.get("url") or cfg.get("URL") or "").strip()
-    user = data.get("username") or cfg.get("USER") or ""
-    pw = data.get("password") or cfg.get("PASSWORD") or ""
-    if not url or not user:
-        return jsonify({"error": "sync_not_configured"}), 400
+    auth = _server_sync_auth(data, admin)
+    if auth.get("error"):
+        return jsonify({"error": auth["error"]}), auth["status"]
+    url, user, pw, tok = auth["url"], auth["username"], auth["password"], auth["token"]
     conn = _sync_conn()
     try:
-        rep = sync_service.sync_once(conn, url, user, pw)
+        rep = sync_service.sync_once(conn, url, user, pw, token=tok)
         out = {"status": "ok", **rep}
         if not data.get("skip_kb"):
             try:
                 kb = kb_sync_service.sync_with_server(
-                    url, user, pw, zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True)
+                    url, user, pw, zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True, token=tok)
                 if (kb.get("pulled_ps") or kb.get("pulled_components")):
                     kb["local_processing"] = _start_kb_processing(
                         kb.get("pulled_ps") or [], kb.get("pulled_components"), lang=_app_lang())
