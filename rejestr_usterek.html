@@ -13837,6 +13837,18 @@ function circuitEndHtml(e) {
   if (ml && ml.max_current) metaBits.push(escapeHtml(ml.max_current));
   if (e.role === 'gnd' && e.shared > 0) metaBits.push(escapeHtml(t('js.zuken.sharedGnd', { n: e.shared })));
   if (e.cust) metaBits.push('⚑ ' + escapeHtml(t('js.zuken.custSplice')));
+  if (e.module_supply && e.module_supply.fuse) {
+    const ms = e.module_supply;
+    let msTxt = ms.fuse + (ms.rating ? ' ' + ms.rating : '');
+    if (ms.match === 'path' && ms.terminal) {
+      const seg = [ms.terminal];
+      if ((ms.wires || []).length) seg.push('—[' + ms.wires.join(', ') + ']→');
+      else seg.push('→');
+      if (ms.fuse_terminal) seg.push(ms.fuse_terminal);
+      msTxt += ' · ' + seg.join(' ');
+    }
+    metaBits.push('⚡ ' + escapeHtml(t('js.zuken.moduleSupply')) + ': ' + escapeHtml(msTxt));
+  }
   const fe = { path: e.path || [], clean: e.clean, device: e.device, pin: e.pin, function: e.function || '' };
   return `<div data-fe="${escapeHtml(JSON.stringify(fe))}" onclick="showWirePath(this)" style="margin:4px 0 4px 14px; padding:6px 10px; background:var(--bg-card); border:1px solid var(--border); border-left:3px solid ${rm.color}; border-radius:6px; cursor:pointer;" title="${escapeHtml(endL)}">
     <div style="font-weight:700; color:${rm.color}; font-size:12px; font-family:var(--font-mono, monospace);">${rm.icon} ${escapeHtml(t('js.zuken.' + rm.key))} ⇒ ${ml ? escapeHtml(dispL) : entText(dispL)}${metaBits.length ? ` <span style="color:var(--text-muted); font-weight:400; font-size:11px;">— ${metaBits.join(' · ')}</span>` : ''}</div>

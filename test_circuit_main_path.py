@@ -243,6 +243,16 @@ else:
         _h149.add(_hh.get("to_clean"))
     check("PS012056/X149: tor przez SP44/X155/SP4",
           {"SP44", "X155", "SP4"} <= _h149, str(sorted(_h149)))
+    # zasilanie samego modułu CODE3: osobny zacisk RT14 przy module,
+    # przewód 118 do zacisku RT36 bezpiecznika F13 30A
+    _ms149 = (_e149.get("X4") or {}).get("module_supply") or {}
+    check("PS012056/X149: zasilanie modułu przez F13 30A (RT14-RT36)",
+          _ms149.get("match") == "path" and _ms149.get("fuse") == "F13"
+          and _ms149.get("rating") == "30A"
+          and _ms149.get("terminal") == "RT14"
+          and _ms149.get("fuse_terminal") == "RT36"
+          and "118" in (_ms149.get("wires") or []),
+          str(_ms149)[:200])
 
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):

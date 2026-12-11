@@ -11651,6 +11651,165 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
     # A103/A104/A105 -> "Carnation 1/2/3 · O<n.m>", CP20-Ox -> "Acetech · O.n"
     # X396/X397 z funkcją "ACETECH OXP3 #3 ..." -> źródło zasilania.
     _ctype, cname, ctrl_parsed = _controller_parsed(ps_code)
+
+    # Zasilanie samego modułu sterownika: złącze modułu (X4 'Switch Node')
+    # to tylko wyjścia — grubo-przewodowe zasilanie doprowadza osobny
+    # zacisk oczkowy -RT przy module (RT14), spięty przewodem z zaciskiem
+    # bezpiecznika (RT36). Ścieżka: kandydaci -RT w lokalizacji złącza
+    # ze zgodną funkcją -> przejście grafem przez elementy przechodnie
+    # -> zacisk należący do bezpiecznika z geometrii schematu (rails).
+    # Fallback: zgodność nazwy obwodu bezpiecznika (circuits) z funkcją
+    # złącza — oznaczana match='circuits', bo to powiązanie po nazwach.
+    _msup_cache = {}
+
+    def _fnorm(s):
+        return re.sub(r"\s+", " ", (s or "").upper()).strip()
+
+    def _module_supply(func_text, conn_dev):
+        fn = _fnorm(func_text)
+        if not fn:
+            return None
+        loc = (conn_dev or "").rsplit("-", 1)[0] if "-" in (conn_dev or "") else ""
+        cache_key = (fn, loc)
+        if cache_key in _msup_cache:
+            return _msup_cache[cache_key]
+        out = None
+        msconn = None
+        try:
+            msconn = get_db()
+            mscur = msconn.cursor()
+            if loc and adj:
+                # kandydaci: zaciski -RT w lokalizacji modułu o zgodnej funkcji
+                cands = []
+                for (ndev, _np) in adj.keys():
+                    if not ndev or not ndev.startswith(loc + "-"):
+                        continue
+                    cl = clean_device_code(ndev) or ""
+                    if not _CIRCUIT_RT_RE.match(cl):
+                        continue
+                    rfn = _fnorm(dev_funcs.get(ndev) or dev_funcs.get(cl)
+                                 or bom_names.get(cl) or "")
+                    if rfn and (rfn == fn or fn in rfn or rfn in fn):
+                        cands.append(ndev)
+                if cands:
+                    # indeks zacisków/slotów bezpiecznikowych z geometrii
+                    _rl = _ps_fuse_rails(mscur, conn_ids, ps_code, adj)
+                    term2fuse = {}
+                    for _fc, _ts in ((_rl or {}).get("terms") or {}).items():
+                        for _td in _ts or ():
+                            term2fuse.setdefault(_td, _fc)
+                    for _fc, _ss in ((_rl or {}).get("slots") or {}).items():
+                        for _td in _ss or ():
+                            term2fuse.setdefault(_td, _fc)
+                    if term2fuse:
+                        # BFS na poziomie urządzeń przez elementy przechodnie
+                        from collections import deque
+                        start = cands[0]
+                        prev = {start: (None, "")}
+                        hit_dev, hit_fuse = None, ""
+                        dq = deque([start])
+                        while dq and not hit_dev and len(prev) < 400:
+                            cur_dev = dq.popleft()
+                            depth = 0
+                            _d = cur_dev
+                            while prev.get(_d) and prev[_d][0] is not None:
+                                depth += 1
+                                _d = prev[_d][0]
+                            if depth > 6:
+                                continue
+                            neigh = set()
+                            for (ndev, _np), nbrs in adj.items():
+                                if ndev != cur_dev:
+                                    continue
+                                for (tdev, _tp), row in nbrs.items():
+                                    if isinstance(row, dict) and row.get("_internal") not in (
+                                            "", None):
+                                        # krawędzie wewnętrzne aparatów nie
+                                        # przenoszą zasilania modułu — poza
+                                        # zworami/szpilkami (stud to ten sam węzeł)
+                                        if row.get("_internal") not in ("stud", "mate"):
+                                            continue
+                                    neigh.add((tdev, row))
+                            for tdev, row in sorted(neigh):
+                                if not tdev or tdev in prev:
+                                    continue
+                                tcl = clean_device_code(tdev) or ""
+                                if not _CIRCUIT_PASS_RE.match(tcl) \
+                                        and not _CIRCUIT_RT_RE.match(tcl):
+                                    continue
+                                sig = ""
+                                try:
+                                    sig = row["signal"] or ""
+                                except Exception:
+                                    sig = ""
+                                prev[tdev] = (cur_dev, sig)
+                                if tdev in term2fuse:
+                                    hit_dev, hit_fuse = tdev, term2fuse[tdev]
+                                    break
+                                dq.append(tdev)
+                        if hit_dev:
+                            chain = []
+                            _d = hit_dev
+                            while _d is not None:
+                                chain.append(clean_device_code(_d) or _d)
+                                _p = prev.get(_d)
+                                _d = _p[0] if _p else None
+                            chain.reverse()
+                            wires = []
+                            _d = hit_dev
+                            while prev.get(_d) and prev[_d][0] is not None:
+                                if prev[_d][1]:
+                                    wires.append(prev[_d][1])
+                                _d = prev[_d][0]
+                            wires.reverse()
+                            rating, holder, fuse_dev = "", "", ""
+                            try:
+                                fr = mscur.execute(
+                                    "SELECT device_code, rating, holder_code"
+                                    "  FROM zuken_ps_fuses"
+                                    "  WHERE ps_code = ? AND device_clean = ?"
+                                    "  ORDER BY id LIMIT 1",
+                                    ((ps_code or "").upper(), hit_fuse)).fetchone()
+                                if fr:
+                                    fuse_dev = fr[0] or ""
+                                    rating = (fr[1] or "").strip()
+                                    holder = (fr[2] or "").strip()
+                            except sqlite3.OperationalError:
+                                pass
+                            out = {"match": "path", "fuse": hit_fuse,
+                                   "fuse_dev": fuse_dev, "rating": rating,
+                                   "holder": holder,
+                                   "terminal": clean_device_code(start) or start,
+                                   "fuse_terminal": clean_device_code(hit_dev) or hit_dev,
+                                   "chain": chain, "wires": wires}
+            if out is None:
+                # fallback po nazwie obwodu bezpiecznika
+                try:
+                    for fr in mscur.execute(
+                            "SELECT device_clean, device_code, rating, holder_code, circuits"
+                            "  FROM zuken_ps_fuses WHERE ps_code = ?",
+                            ((ps_code or "").upper(),)):
+                        cf = _fnorm(fr[4])
+                        if cf and (cf == fn or fn in cf or cf in fn):
+                            out = {"match": "circuits", "fuse": fr[0] or "",
+                                   "fuse_dev": fr[1] or "",
+                                   "rating": (fr[2] or "").strip(),
+                                   "holder": (fr[3] or "").strip(),
+                                   "terminal": "", "fuse_terminal": "",
+                                   "chain": [], "wires": []}
+                            break
+                except sqlite3.OperationalError:
+                    pass
+        except Exception:
+            out = None
+        if msconn is not None:
+            try:
+                msconn.close()
+            except Exception:
+                pass
+        _msup_cache[cache_key] = out
+        return out
+
     for ld in loads_out:
         for p in ld["pins"]:
             for e in p["ends"]:
@@ -11661,6 +11820,11 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                                 bool(_CIRCUIT_CTRL_CONN_KEYWORDS.search(func_text)))
                 if not is_module and not is_ctrl_conn:
                     continue
+                # zasilanie samego modułu (osobny zacisk/gruby przewód,
+                # nie przez złącze wyjść) — niezależnie od etykiety wyjścia
+                _msup = _module_supply(func_text, e.get("device") or "")
+                if _msup:
+                    e["module_supply"] = _msup
                 lbl = None
                 m_mod = re.search(r"#\s*(\d+)", func_text) if is_ctrl_conn else None
                 ft_up = func_text.upper() if is_ctrl_conn else ""
