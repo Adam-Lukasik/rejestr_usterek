@@ -465,6 +465,7 @@ async function tkSubmitForm(e) {
       // odśwież aktywny widok
       if (STATE.currentView === 'tickets-list') tkRenderListRows();
       if (STATE.currentView === 'tickets-kanban' && typeof tkRenderKanban === 'function') tkRenderKanban();
+      if (STATE.currentView === 'unit-list' && typeof UNIT_STATE !== 'undefined' && UNIT_STATE.unit && typeof loadUnitList === 'function') loadUnitList(UNIT_STATE.unit);
     }
   } catch (err) {
     errBox.textContent = err.message;
@@ -1439,12 +1440,12 @@ async function tkSavePublicUrl() {
 }
 
 /* ── Integracja z rejestrem usterek ──────────────────────────────────────── */
-function tkCreateFromDefect(recordId) {
+function tkCreateFromDefect(recordId, rowData) {
   if (!ticketsAvailable() || !TK.inited) {
     showToast(t('tickets.defect.unavailable'), 'error');
     return;
   }
-  const r = (STATE.records || []).find(x => x.id === recordId);
+  const r = (STATE.records || []).find(x => x.id === recordId) || rowData || null;
   const probPick = r ? (typeof pickLang === 'function' ? pickLang(r, 'opisProblem') : { text: r.opisProblem || '' }) : { text: '' };
   const title = r ? (r.klient + ' ' + r.model + ' — ' + (r.typ || '')).slice(0, 180) : '';
   const descParts = [];

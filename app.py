@@ -2569,6 +2569,23 @@ def _unit_items(conn, code):
         d["solution_label"] = next(
             (f"{x['numer']}: {x['tytul']}" for x in d["solutions"]
              if x["id"] == d.get("solution_id")), "")
+
+    # Zgłoszenia powiązane z usterką (poza trybem serwera tabela tickets jest pusta)
+    try:
+        uniq = sorted(set(rec_ids))
+        if uniq:
+            ph = ",".join("?" for _ in uniq)
+            tmap = {}
+            for tr in conn.execute(
+                    f"SELECT id, number, type, status, record_id FROM tickets WHERE record_id IN ({ph})",
+                    tuple(uniq)).fetchall():
+                tmap.setdefault(tr["record_id"], []).append(
+                    {"id": tr["id"], "number": tr["number"],
+                     "type": tr["type"], "status": tr["status"]})
+            for d in items:
+                d["tickets"] = tmap.get(d["record_id"], [])
+    except Exception:
+        pass
     return items
 
 

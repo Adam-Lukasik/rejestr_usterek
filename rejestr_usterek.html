@@ -6656,6 +6656,13 @@ function renderUnitList() {
                 <select id="urep-by-${r.entry_id}" style="padding:4px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card-subtle); color:var(--text-main); font-size:11.5px; width:125px;" onchange="unitPatchEntry(${r.entry_id}, {repaired_at: document.getElementById('urep-date-${r.entry_id}').value, repaired_by: this.value})">${unitTechOptions(curBy)}</select>
               </div>`;
           const done = !!(r.repaired_at || '').trim();
+          UNIT_STATE.rowRecs = UNIT_STATE.rowRecs || {};
+          UNIT_STATE.rowRecs[r.record_id] = { id: r.record_id, klient: r.klient, model: r.model, typ: r.typ, projekt: r.projekt, element: r.element, opisProblem: r.opisProblem };
+          const tkCell = STATE.serverMode ? (
+            (r.tickets && r.tickets.length)
+              ? r.tickets.slice(0, 2).map(tk2 => `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:10.5px; color:var(--accent); border-color:var(--accent); font-weight:700;" title="${escapeHtml(tk2.number)} — ${escapeHtml(t('tickets.defect.linked'))}" onclick="tkOpenTicket('${tk2.id}')">🗂 ${escapeHtml(tk2.number)}</button>`).join('')
+              : `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:var(--accent); border-color:var(--accent);" title="${escapeHtml(t('tickets.defect.createTitle'))}" onclick="tkCreateFromDefect('${r.record_id}', (UNIT_STATE.rowRecs||{})['${r.record_id}'])">🗂</button>`
+          ) : '';
           return `
           <tr style="border-top:1px solid var(--border); ${done ? 'background:rgba(16,185,129,.09); box-shadow:inset 4px 0 0 #10b981;' : 'box-shadow:inset 4px 0 0 #f59e0b;'}">
             <td style="padding:8px 6px; text-align:center;"><input type="checkbox" ${done ? 'checked' : ''} title="${escapeHtml(t('ulist.markDone'))}" style="width:22px; height:22px; cursor:pointer; accent-color:#10b981;" onchange="unitToggleDone(${r.entry_id}, this.checked, ${isRange})"></td>
@@ -6672,6 +6679,7 @@ function renderUnitList() {
             </td>
             <td style="padding:8px 10px; text-align:right; white-space:nowrap;">
               <button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px;" title="${escapeHtml(t('ulist.openDefect'))}" onclick="unitOpenDefect('${r.record_id}')">🔍</button>
+              ${tkCell}
               ${!isRange ? `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#7c3aed;" title="${escapeHtml(t('ulist.markSeries'))}" onclick="unitMarkSeries(${r.entry_id}, '${r.record_id}')">SERIA</button>` : `<button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#7c3aed;" title="${escapeHtml(t('ulist.editSeries'))}" onclick="unitEditSeries(${r.entry_id}, '${escapeHtml(r.range_from)}', '${escapeHtml(r.range_to)}')">SERIA ✎</button>`}
               <button type="button" class="btn-secondary-action" style="padding:3px 8px; font-size:11px; color:#dc2626;" title="${escapeHtml(t('ulist.unlink'))}" onclick="unitUnlink(${r.entry_id})">✕</button>
             </td>
