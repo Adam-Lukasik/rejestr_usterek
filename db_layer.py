@@ -362,6 +362,21 @@ def _map_error(e):
 _PRAGMA_RE = re.compile(r"^\s*PRAGMA\s+(?:(\w+)\.)?(\w+)\s*(?:\(\s*([\w\"]+)\s*\))?\s*(?:=\s*\w+)?\s*;?\s*$", re.I)
 
 
+def _sanitize_params(params):
+    """PostgreSQL nie akceptuje bajtow NUL (0x00) w polach text — ekstrakty PDF/DOCX/MSG
+    potrafia je zawierac (SQLite je tolerowal). Czyscimy wylacznie str; bytes (bytea)
+    i inne typy zostaja nietkniete."""
+    if not params:
+        return params
+    out = []
+    for p in params:
+        if isinstance(p, str) and "\x00" in p:
+            out.append(p.replace("\x00", ""))
+        else:
+            out.append(p)
+    return out
+
+
 class PGCursor:
     def __init__(self, conn):
         self._c = conn
@@ -419,7 +434,7 @@ class PGCursor:
         if isinstance(params, dict):
             raise OperationalError("Parametry nazwane nie są obsługiwane w trybie PostgreSQL")
         s, info = translate(sql, has_params, self._c)
-        pg_params = list(params) if has_params else None
+        pg_params = _sanitize_params(list(params)) if has_params else None
         self._run(s, pg_params, info)
         return self
 
@@ -489,7 +504,7 @@ class PGCursor:
             if USE_SAVEPOINTS:
                 raw.execute("SAVEPOINT ru_sp")
             try:
-                cur.executemany(s, [list(p) for p in seq])
+                cur.executemany(s, [_sanitize_params(list(p)) for p in seq])
                 if USE_SAVEPOINTS:
                     raw.execute("RELEASE SAVEPOINT ru_sp")
             except Exception:

@@ -643,6 +643,8 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   `sqlite3.OperationalError/IntegrityError` (kod łapie je jak dotąd). SAVEPOINT tylko dla zapisów/DDL
   (`RU_PG_SAVEPOINTS=all` także dla SELECT, `0` = wyłączone). `RU_DB_DEBUG=1` drukuje każdy błąd SQL
   (także połknięty przez try/except).
+  Parametry typu `str` są czyszczone z bajtów NUL (`\x00`) przy execute/executemany
+  (PG odrzuca NUL w text, a ekstrakty PDF/DOCX/MSG potrafią je zawierać; bytea nietknięte).
 - **Zasady pisania SQL (obie bazy):** kolumny po aliasie wyłącznie w podzapytaniu (PG nie pozwala
   `ORDER BY (alias >= 1)`), `SELECT DISTINCT` + `ORDER BY` wyrażenie spoza listy -> podzapytanie,
   `ON CONFLICT ... SET count = tabela.count + 1` (nie samo `count`), zawsze `ORDER BY` z unikalnym
