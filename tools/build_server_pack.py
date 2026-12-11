@@ -26,6 +26,12 @@ DOCKER_FILES = [
     "Dockerfile", "docker-compose.yml", "docker-compose.pg.yml", "docker-compose.pg.local.yml", "requirements-server.txt",
     "config.docker.json", "INSTRUKCJA_DLA_IT.txt", ".dockerignore",
 ]
+# Pliki deploymentowe testu chmurowego Azure (docker/azure/) — do paczki lądują płasko,
+# obok docker-compose.pg.yml, żeby na VM wystarczyło:
+#   docker compose -f docker-compose.pg.yml -f docker-compose.azure.yml up -d --build
+AZURE_FILES = [
+    "docker-compose.azure.yml", "Caddyfile", "env.azure.example", "README_AZURE.md",
+]
 
 
 def main():
@@ -46,6 +52,8 @@ def main():
         shutil.copy2(ROOT / name, PACK / name)
     for name in DOCKER_FILES:
         shutil.copy2(ROOT / "docker" / name, PACK / name)
+    for name in AZURE_FILES:
+        shutil.copy2(ROOT / "docker" / "azure" / name, PACK / name)
     for mig in sorted((ROOT / "migrations").glob("*.sql")):
         shutil.copy2(mig, PACK / "migrations" / mig.name)
 

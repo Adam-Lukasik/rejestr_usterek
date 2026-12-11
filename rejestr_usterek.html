@@ -9997,6 +9997,12 @@ async function syncKb(silent = false, creds = null) {
     if (el && !silent) el.textContent = t('ui.backup.kbSyncWorking');
     const r = await apiCall('/api/kb-sync', 'POST', creds || {});
     let msg;
+    if (r.status === 'disabled') {
+      msg = t('ui.backup.kbSyncDisabled');
+      if (el) el.textContent = msg;
+      if (!silent) showToast(msg, 'info');
+      return;
+    }
     if (r.hub) {
       const h = r.hub;
       msg = t('ui.backup.kbSyncHubDone', {
@@ -10036,7 +10042,9 @@ async function syncData(creds = null) {
     if (el) el.textContent = t('ui.backup.dataSyncWorking');
     const r = await apiCall('/api/sync/run', 'POST', creds || {});
     let msg = t('ui.backup.dataSyncDone', { p: r.pushed || 0, l: r.pulled || 0, c: ((r.report || {}).conflicts || []).length });
-    if (r.kb) {
+    if (r.kb && r.kb.status === 'disabled') {
+      msg += ' ' + t('ui.backup.kbSyncDisabledShort');
+    } else if (r.kb) {
       msg += ' ' + t('ui.backup.dataSyncKbDone', {
         u: r.kb.uploaded || 0, d: r.kb.downloaded || 0,
         c: Object.keys((r.kb || {}).conflicts || {}).length,

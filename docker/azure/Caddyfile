@@ -1,0 +1,19 @@
+# Reverse proxy z automatycznym TLS (Let's Encrypt) dla testu chmurowego.
+# DOMAIN pochodzi z pliku .env — nazwa DNS z Azure Public IP (DNS label),
+# np. rejestr-usterek-adam.polandcentral.cloudapp.azure.com
+# (cloudapp.azure.com jest na Public Suffix List, więc Let's Encrypt wystawia certyfikat).
+
+{$DOMAIN} {
+	reverse_proxy rejestr-usterek:5050
+	encode zstd gzip
+
+	# Paczki backupu i zdjęcia bywają duże — bez limitu ciała żądania.
+	# Caddy domyślnie nie limituje; zapis dla jasności intencji.
+	header {
+		# podstawowe nagłówki bezpieczeństwa
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

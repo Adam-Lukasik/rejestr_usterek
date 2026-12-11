@@ -1,0 +1,52 @@
+# Override produkcyjny dla testu chmurowego na Azure VM (Ubuntu + Docker).
+# Użycie z katalogu paczki serwerowej:
+#   docker compose -f docker-compose.pg.yml -f docker-compose.azure.yml up -d --build
+#
+# Założenia bezpieczeństwa:
+# - PostgreSQL i aplikacja NIE są wystawione w internecie — na zewnątrz tylko Caddy (80/443).
+# - Porty aplikacji/PG zbindowane do 127.0.0.1 VM (diagnostyka + tunel SSH przy seedzie bazy).
+# - RU_KB_HUB_DISABLED=1 — serwer fizycznie odrzuca pliki Bazy wiedzy (zostają u klientów).
+#
+# Wymagany plik .env obok (patrz env.azure.example):
+#   POSTGRES_PASSWORD=...   (alfanumeryczne — trafia do URL połączenia)
+#   DOMAIN=rejestr-usterek-adam.polandcentral.cloudapp.azure.com
+
+services:
+  db:
+    ports:
+      # tylko localhost VM — do seeda bazy przez tunel SSH; niedostępne z internetu
+      - "127.0.0.1:5432:5432"
+    volumes: !override
+      - pgdata:/var/lib/postgresql/data
+
+  rejestr-usterek:
+    ports: !override
+      # tylko localhost VM — ruch publiczny wchodzi wyłącznie przez Caddy (TLS)
+      - "127.0.0.1:5050:5050"
+    environment:
+      RU_SERVER: "1"
+      RU_DB_ENGINE: "postgres"
+      RU_DATABASE_URL: "postgresql://rejestr:${POSTGRES_PASSWORD}@db:5432/rejestr"
+      RU_KB_HUB_DISABLED: "1"
+      TZ: "Europe/Warsaw"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: rejestr-usterek-caddy
+    restart: unless-stopped
+    depends_on:
+      - rejestr-usterek
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?ustaw DOMAIN w pliku .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

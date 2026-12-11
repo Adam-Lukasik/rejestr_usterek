@@ -607,6 +607,26 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Testy na KOPII bazy: `RU_DATA_DIR` na katalog z kopią db (uwaga: `/tmp`
   w Git Bash ≠ `C:\tmp` — WinPython widzi `C:\tmp`, Git Bash AppData\Temp).
 
+## Test chmurowy Azure (grudzień 2026, gałąź feature/postgres)
+
+- Cel: serwer centralny na Azure VM (trial 30 dni), klienci desktop sync SQL;
+  **Baza wiedzy (pliki) NIGDY nie trafia do chmury** — zostaje lokalnie/nas.
+- Dwie zapory KB: klient `"SYNC": {"KB_ENABLED": false}` (config/secrets —
+  `_kb_sync_enabled()`: `/api/sync/run` pomija KB, `/api/kb-sync` zwraca status
+  'disabled'; tryb SMB z firmowego udziału nieobjęty, bo nic nie wysyła) +
+  serwer env `RU_KB_HUB_DISABLED=1` (`_kb_hub_disabled()`: `/api/kb/hub/*` → 403).
+- Deployment: `docker/azure/` — docker-compose.azure.yml (override: app+PG tylko
+  127.0.0.1 VM, PG też dla tunelu SSH seeda; Caddy 80/443 z LE dla DNS label
+  `*.cloudapp.azure.com`), Caddyfile, env.azure.example, README_AZURE.md (pełny
+  runbook: provisioning → seed → operacja → teardown). build_server_pack.py
+  kopiuje je płasko do paczki; start na VM:
+  `docker compose -f docker-compose.pg.yml -f docker-compose.azure.yml up -d --build`.
+- Seed: tunel SSH `-L 55432:127.0.0.1:5432` + `tools/migrate_sqlite_to_pg.py --reset`.
+  Tabele pochodne Zuken poza sync — dane Zuken w chmurze "zamrożone" z seeda,
+  re-seed wg README po pełnym syncu klientów.
+- Aktualizacja kodu serwera bez SSH: ZIP przez `/api/server-update` w UI
+  (docker-compose/Caddyfile się w nim NIE znajdują — ich zmiana wymaga SSH).
+
 ## Serwer centralny (Docker)
 
 - `server_main.py` — headless entrypoint (bez webview/tkinter), env `RU_HOST`/`RU_PORT`/`RU_DATA_DIR`.

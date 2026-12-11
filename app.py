@@ -367,6 +367,8 @@ SRV_MSG = {
         "en": "Hello {u},\n\nWe received a request to reset the password for your Defect Registry account.\n\nYour one-time verification code is:\n====================\n   {c}\n====================\n\nThe code is valid for 15 minutes.\nIf you did not request a password reset, ignore this message.\n\nRegards,\nThe Defect Registry Team\n",
         "de": "Hallo {u},\n\nWir haben eine Anfrage zum Zurücksetzen des Passworts für Ihr Mängelregister-Konto erhalten.\n\nIhr einmaliger Bestätigungscode lautet:\n====================\n   {c}\n====================\n\nDer Code ist 15 Minuten gültig.\nFalls Sie kein Zurücksetzen angefordert haben, ignorieren Sie diese Nachricht.\n\nMit freundlichen Grüßen,\nIhr Mängelregister-Team\n",
     },
+    "kbSyncDisabled": {"pl": "Synchronizacja plików Bazy wiedzy jest wyłączona na tym stanowisku (SYNC.KB_ENABLED=false) — Baza wiedzy zostaje lokalna.", "en": "Knowledge base file sync is disabled on this machine (SYNC.KB_ENABLED=false) — the knowledge base stays local.", "de": "Die Synchronisation der Wissensdatenbank-Dateien ist auf diesem Arbeitsplatz deaktiviert (SYNC.KB_ENABLED=false) — die Wissensdatenbank bleibt lokal."},
+    "kbHubDisabled": {"pl": "Serwer nie przyjmuje plików Bazy wiedzy (RU_KB_HUB_DISABLED) — Baza wiedzy nie trafia do chmury.", "en": "The server does not accept knowledge base files (RU_KB_HUB_DISABLED) — the knowledge base is kept out of the cloud.", "de": "Der Server akzeptiert keine Wissensdatenbank-Dateien (RU_KB_HUB_DISABLED) — die Wissensdatenbank gelangt nicht in die Cloud."},
     "loginRequired": {"pl": "Podaj login i hasło.", "en": "Enter username and password.", "de": "Benutzername und Passwort eingeben."},
     "badLogin": {"pl": "Nieprawidłowy login lub hasło.", "en": "Invalid username or password.", "de": "Ungültiger Benutzername oder Passwort."},
     "accountBlocked": {"pl": "To konto zostało zablokowane. Skontaktuj się z Administratorem.", "en": "This account has been blocked. Contact the Administrator.", "de": "Dieses Konto wurde gesperrt. Wenden Sie sich an den Administrator."},
@@ -1429,6 +1431,24 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+def _kb_sync_enabled():
+    """Czy synchronizacja plików Bazy wiedzy przez API serwera jest dozwolona
+    na tym stanowisku. False w instalacjach chmurowych (SYNC.KB_ENABLED=false
+    w config/secrets) — Baza wiedzy zostaje wyłącznie na lokalnych maszynach.
+    Tryb SMB (pobieranie z firmowego udziału) nie jest objęty blokadą, bo nie
+    wysyła plików na zewnątrz."""
+    sync_cfg = CFG.get("SYNC")
+    if isinstance(sync_cfg, dict) and sync_cfg.get("KB_ENABLED") is False:
+        return False
+    return True
+
+
+def _kb_hub_disabled():
+    """Serwerowa blokada hubu Bazy wiedzy (instalacje chmurowe): pliki KB
+    fizycznie nie trafiają na ten serwer, nawet od źle skonfigurowanego klienta."""
+    return os.environ.get("RU_KB_HUB_DISABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 def _kb_hub_target():
     rel = kb_sync_service.safe_rel_path(request.args.get("path"))
     if not rel:
@@ -1438,6 +1458,8 @@ def _kb_hub_target():
 
 @app.route("/api/kb/hub/manifest", methods=["GET"])
 def api_kb_hub_manifest():
+    if _kb_hub_disabled():
+        return jsonify({"error": smsg("kbHubDisabled")}), 403
     if not _admin_required():
         return jsonify({"error": smsg("adminRequired")}), 403
     root = zuken_service.BAZA_WIEDZY_DIR
@@ -1455,6 +1477,8 @@ def api_kb_hub_manifest():
 
 @app.route("/api/kb/hub/file", methods=["GET", "PUT", "DELETE"])
 def api_kb_hub_file():
+    if _kb_hub_disabled():
+        return jsonify({"error": smsg("kbHubDisabled")}), 403
     if not _admin_required():
         return jsonify({"error": smsg("adminRequired")}), 403
     rel, full = _kb_hub_target()
@@ -1568,6 +1592,8 @@ def _start_kb_processing(ps_list, components=False, lang="pl"):
 
 @app.route("/api/kb/hub/process", methods=["POST"])
 def api_kb_hub_process():
+    if _kb_hub_disabled():
+        return jsonify({"error": smsg("kbHubDisabled")}), 403
     if not _admin_required():
         return jsonify({"error": smsg("adminRequired")}), 403
     data = request.get_json(silent=True) or {}
@@ -1603,6 +1629,8 @@ def api_kb_sync():
     sync_cfg = CFG.get("SYNC") or {}
     sync_url = (data.get("url") or sync_cfg.get("URL") or "").strip()
     if sync_url:
+        if not _kb_sync_enabled():
+            return jsonify({"status": "disabled", "message": smsg("kbSyncDisabled")})
         admin = _admin_required()
         if not admin:
             return jsonify({"error": smsg("adminRequired")}), 403
@@ -6463,7 +6491,7 @@ def api_sync_run():
     try:
         rep = sync_service.sync_once(conn, url, user, pw, token=tok)
         out = {"status": "ok", **rep}
-        if not data.get("skip_kb"):
+        if not data.get("skip_kb") and _kb_sync_enabled():
             try:
                 kb = kb_sync_service.sync_with_server(
                     url, user, pw, zuken_service.BAZA_WIEDZY_DIR, DATA_DIR, process=True, token=tok)
@@ -6476,6 +6504,8 @@ def api_sync_run():
             except Exception as e:
                 out["kb"] = {"status": "error", "error": str(e)}
                 out["status"] = "partial"
+        elif not data.get("skip_kb"):
+            out["kb"] = {"status": "disabled", "message": smsg("kbSyncDisabled")}
         return jsonify(out)
     except Exception as e:
         conn.rollback()
