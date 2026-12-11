@@ -572,6 +572,48 @@ def init_zuken_tables():
         );
     """)
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS zuken_pdf_arrowdir (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            schematic_id INTEGER,
+            page_number INTEGER,
+            device_clean TEXT,
+            device_name TEXT,
+            pin TEXT,
+            direction TEXT,
+            ref_text TEXT,
+            signal TEXT,
+            x REAL,
+            y REAL,
+            file_mtime REAL,
+            ver INTEGER
+        );
+    """)
+    # cache czysto odtwarzalny — przy zmianie algorytmu (brak kolumny ver
+    # w starej wersji tabeli) wystarczy zbudować od nowa
+    try:
+        _cols = {r[1] for r in cur.execute("PRAGMA table_info(zuken_pdf_arrowdir)")}
+        if "ver" not in _cols:
+            cur.execute("DROP TABLE zuken_pdf_arrowdir")
+            cur.execute("""
+                CREATE TABLE zuken_pdf_arrowdir (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    schematic_id INTEGER,
+                    page_number INTEGER,
+                    device_clean TEXT,
+                    device_name TEXT,
+                    pin TEXT,
+                    direction TEXT,
+                    ref_text TEXT,
+                    signal TEXT,
+                    x REAL,
+                    y REAL,
+                    file_mtime REAL,
+                    ver INTEGER
+                );
+            """)
+    except sqlite3.OperationalError:
+        pass
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS zuken_ps_box_fuses (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ps_code TEXT,
@@ -4814,6 +4856,21 @@ def process_ps_knowledge_base(ps_code, lang="pl"):
                 ps_code=ps_code, scope="current_ps", only_missing=True, lang=lang)
         except Exception as ex:
             img_msg = str(ex)
+
+    # Strzałki kierunku przepływu z geometrii schematu (do cache'u w bazie) —
+    # wyciągnięcie kosztuje kilka sekund, więc liczymy tu zamiast leniwie
+    # przy pierwszym zapytaniu asystenta po aktualizacji schematu
+    arrows_n = 0
+    try:
+        conn_kb = get_db()
+        _arow = _ps_fuse_schematic_row(conn_kb.cursor(), ps_code)
+        if _arow:
+            _apath = resolve_kb_filepath(_arow["filepath"], heal_db=True)
+            arrows_n = len(_pdf_schematic_arrowdirs(
+                _arow["id"], _apath, _arow["file_mtime"]) or [])
+        conn_kb.close()
+    except Exception:
+        arrows_n = 0
 
     return {
         "status": "success" if summ.get("status") == "success" else "partial",
@@ -10365,6 +10422,20 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             if (rd_d, rd_p) < rd_nb:
                 relay_edges.setdefault(rdv, []).append(((rd_d, rd_p), rd_nb, rd_row))
     sig_nodes = _signal_node_map(cur, conn_ids)
+    # kierunki przepływu ze strzałek referencji pozaarkuszowych schematu:
+    # (clean, pin) -> 'in' (strzałka na aparat = jego zasilanie/wejście)
+    # albo 'out' (strzałka od aparatu = wyjście zasilające sieć)
+    arrow_dirs = {}
+    try:
+        _arow = _ps_fuse_schematic_row(cur, ps_code)
+        if _arow:
+            _apath = resolve_kb_filepath(_arow["filepath"], heal_db=True)
+            for _ae in _pdf_schematic_arrowdirs(_arow["id"], _apath,
+                                                _arow["file_mtime"]):
+                if _ae.get("device_clean") and _ae.get("pin"):
+                    arrow_dirs[(_ae["device_clean"], str(_ae["pin"]))] = _ae["direction"]
+    except Exception:
+        arrow_dirs = {}
     # grupy tokenów zapytania z aliasami firmowymi (NAK, zapalniczka…)
     groups = _query_token_groups(q, cur)
     ctrl = get_controller_diagnostic_info(ps_code, q, lang=lang) or {}
@@ -11027,6 +11098,13 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                 seen_e.add((ed, ep))
                 last_row = path[-1][2] if path else None
                 role = _circuit_end_role(ed, last_row, dev_funcs, bom_names)
+                # strzałka NA aparat (zasilanie/wejście modułu) unieważnia
+                # rozpoznanie źródła po słowach kluczowych: pin wprowadza
+                # zasilanie DO modułu, więc moduł jest tu współodbiornikiem
+                eclean0 = clean_device_code(ed) or ed
+                adir = arrow_dirs.get((eclean0.upper(), str(ep)))
+                if adir == "in" and role == "source":
+                    role = "load"
                 roles.add(role)
                 hops = [_wire_hop(a[0], a[1], b[0], b[1], row)
                         for (a, b, row) in path]
@@ -11039,6 +11117,7 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                 eclean = clean_device_code(ed) or ed
                 ends_out.append({
                     "device": ed, "pin": ep, "clean": eclean, "role": role,
+                    "arrow": adir or "",
                     "cust": _is_cust_splice(ed),
                     "function": dev_funcs.get(ed) or dev_funcs.get(eclean)
                                 or bom_names.get(eclean) or "",
@@ -12852,6 +12931,291 @@ def _pdf_page_line_segments(filepath, page_num):
             hseg, vseg = [], []
     _PDF_PAGE_SEGS[key] = (hseg, vseg)
     return hseg, vseg
+
+
+_PDF_SCHEM_ARROWS = {}
+
+_ARROW_PIN_RE = re.compile(r"^(\d{1,2})/(\d{1,2})$")
+_ARROW_REF_RE = re.compile(r"^/\d+\s*[.,]?\s*[A-Z]\d+$")
+_ARROW_DEV_RE = re.compile(r"^-[A-Z]{1,4}\d+[A-Za-z']*$")
+_ARROW_SIG_RE = re.compile(r"^\d{1,4}(?:_\d+)?[A-Za-z]?$")
+
+
+def _page_arrow_entries(page):
+    """Strzałki kierunku przepływu na referencjach pozaarkuszowych strony
+    schematu E3. Strzałka to zamknięty trójkąt wektorowy (~5.7x11.3 pt)
+    w osi przewodu, przy tekście '/<arkusz>.<strefa>'; jej wierzchołek
+    wskazuje kierunek: NA aparat = zasilanie/wejście aparatu, OD aparatu
+    = wyjście. Parowanie z pinem złącza po osi współrzędnych: trójkąt
+    leży dokładnie w kolumnie/wierszu etykiety pinu 'n/N' (pitch ~11.3).
+    Zwraca listę dict {device_name, pin, direction, ref_text, signal, x, y}."""
+    triangles = []
+    state = {"cur": []}
+
+    def _tx(a0, a1, cm):
+        return (a0 * cm[0] + a1 * cm[2] + cm[4],
+                a0 * cm[1] + a1 * cm[3] + cm[5])
+
+    def _vop(op, args, cm, tm):
+        op = op.decode() if isinstance(op, bytes) else op
+        try:
+            a = [float(x) for x in args]
+        except (TypeError, ValueError):
+            a = []
+        if op in ("m", "l") and len(a) >= 2:
+            state["cur"].append(_tx(a[0], a[1], cm))
+        elif op in ("f", "F", "f*", "S", "s", "B", "B*", "b", "b*", "n"):
+            if op != "n" and state["cur"]:
+                pts = state["cur"]
+                if len(pts) in (3, 4):
+                    xs = [p[0] for p in pts]
+                    ys = [p[1] for p in pts]
+                    w = max(xs) - min(xs)
+                    h = max(ys) - min(ys)
+                    if 2 < w < 12 and 5 < h < 18 and min(w, h) < max(w, h) * 0.75:
+                        cx = (min(xs) + max(xs)) / 2
+                        cy = (min(ys) + max(ys)) / 2
+                        if h >= w:
+                            # przewód pionowy: wierzchołek to punkt o skrajnym y
+                            axis = "v"
+                            n_min = ys.count(min(ys))
+                            n_max = ys.count(max(ys))
+                            apex = -1 if n_min == 1 and n_max > 1 else \
+                                   +1 if n_max == 1 and n_min > 1 else 0
+                        else:
+                            axis = "h"
+                            n_min = xs.count(min(xs))
+                            n_max = xs.count(max(xs))
+                            apex = -1 if n_min == 1 and n_max > 1 else \
+                                   +1 if n_max == 1 and n_min > 1 else 0
+                        if apex:
+                            triangles.append({"x": cx, "y": cy, "axis": axis,
+                                              "apex": apex})
+            state["cur"] = []
+
+    tokens = []
+
+    def _vtxt(text, cm, tm, font, size):
+        t = (text or "").strip()
+        if not t:
+            return
+        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        tokens.append((x, y, t))
+
+    try:
+        page.extract_text(visitor_operand_before=_vop, visitor_text=_vtxt)
+    except Exception:
+        return []
+    if not triangles:
+        return []
+
+    pins = []   # (x, y, pin_no, label)
+    refs = []   # (x, y, tekst)
+    devs = []   # (x, y, nazwa '-X4')
+    sigs = []   # (x, y, numer)
+    for x, y, t in tokens:
+        m = _ARROW_PIN_RE.fullmatch(t)
+        if m:
+            pins.append((x, y, int(m.group(1)), t))
+            continue
+        if _ARROW_REF_RE.fullmatch(t):
+            refs.append((x, y, t))
+            continue
+        if _ARROW_DEV_RE.fullmatch(t):
+            devs.append((x, y, t))
+            continue
+        if _ARROW_SIG_RE.fullmatch(t):
+            sigs.append((x, y, t))
+
+    # klastry etykiet pinów: wiersze (przewody pionowe) i kolumny (poziome);
+    # podział przy przerwie >25 pt albo restarcie numeracji
+    def _clusters(axis):
+        out = []
+        if axis == "v":
+            rows = {}
+            for px, py, pn, lbl in pins:
+                for ry in rows:
+                    if abs(ry - py) < 4:
+                        rows[ry].append((px, py, pn, lbl))
+                        break
+                else:
+                    rows[py] = [(px, py, pn, lbl)]
+            for ry, row in rows.items():
+                row.sort(key=lambda p: p[0])
+                cur = []
+                for p in row:
+                    if cur and (p[0] - cur[-1][0] > 25 or p[2] <= cur[-1][2]):
+                        out.append(cur)
+                        cur = []
+                    cur.append(p)
+                if cur:
+                    out.append(cur)
+        else:
+            cols = {}
+            for px, py, pn, lbl in pins:
+                for cxk in cols:
+                    if abs(cxk - px) < 4:
+                        cols[cxk].append((px, py, pn, lbl))
+                        break
+                else:
+                    cols[px] = [(px, py, pn, lbl)]
+            for cxk, col in cols.items():
+                col.sort(key=lambda p: p[1])
+                cur = []
+                for p in col:
+                    if cur and (abs(p[1] - cur[-1][1]) > 25 or p[2] <= cur[-1][2]):
+                        out.append(cur)
+                        cur = []
+                    cur.append(p)
+                if cur:
+                    out.append(cur)
+        return out
+
+    cl_v = _clusters("v")
+    cl_h = _clusters("h")
+
+    def _cluster_dev(cluster):
+        # etykieta aparatu najbliżej początku grupy pinów (zwykle na lewo
+        # od pinu 1/N, w pasie wiersza/kolumny)
+        p0 = cluster[0]
+        best, bestd = "", 1e9
+        for dx, dy, dt in devs:
+            d = ((dx - p0[0]) ** 2 + (dy - p0[1]) ** 2) ** 0.5
+            if d < bestd:
+                bestd, best = d, dt
+        return best if bestd < 110 else ""
+
+    out = []
+    for tri in triangles:
+        clusters = cl_v if tri["axis"] == "v" else cl_h
+        hit = None
+        for cl in clusters:
+            for px, py, pn, lbl in cl:
+                d = abs(px - tri["x"]) if tri["axis"] == "v" else abs(py - tri["y"])
+                if d < 5.5:
+                    hit = (cl, px, py, pn)
+                    break
+            if hit:
+                break
+        if not hit:
+            continue
+        cl, px, py, pn = hit
+        # strona aparatu: znak (pozycja pinu - pozycja trójkąta) wzdłuż osi
+        if tri["axis"] == "v":
+            side = 1 if py > tri["y"] else -1
+        else:
+            side = 1 if px > tri["x"] else -1
+        direction = "in" if tri["apex"] == side else "out"
+        # referencja i sygnał najbliższe w osi
+        ref = ""
+        bestd = 1e9
+        for rx, ry, rt in refs:
+            d = ((rx - tri["x"]) ** 2 + (ry - tri["y"]) ** 2) ** 0.5
+            if d < bestd:
+                bestd, ref = d, rt
+        if bestd > 60:
+            ref = ""
+        sig = ""
+        bestd = 1e9
+        for sx, sy, st in sigs:
+            along = abs(sx - tri["x"]) if tri["axis"] == "v" else abs(sy - tri["y"])
+            across = abs(sy - tri["y"]) if tri["axis"] == "v" else abs(sx - tri["x"])
+            if along < 4 and across < bestd:
+                bestd, sig = across, st
+        if bestd > 400:
+            sig = ""
+        dev = _cluster_dev(cl)
+        out.append({
+            "device_name": dev,
+            "device_clean": (dev or "").lstrip("-").upper(),
+            "pin": str(pn),
+            "direction": direction,
+            "ref_text": ref,
+            "signal": sig,
+            "x": round(tri["x"], 2),
+            "y": round(tri["y"], 2),
+        })
+    return out
+
+
+def _pdf_schematic_arrowdirs(schem_id, filepath, file_mtime=None):
+    """Kierunki przepływu (in/out względem aparatu) na pinach złączy,
+    z geometrii strzałek referencji pozaarkuszowych schematu E3.
+    Cache: pamięć procesu + tabela zuken_pdf_arrowdir (unieważniana po mtime)."""
+    key = (schem_id, filepath)
+    if key in _PDF_SCHEM_ARROWS:
+        return _PDF_SCHEM_ARROWS[key]
+    rows = None
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT page_number, device_clean, device_name, pin, direction,
+                   ref_text, signal, x, y
+            FROM zuken_pdf_arrowdir
+            WHERE schematic_id = ? AND COALESCE(file_mtime, -1) = ?
+              AND ver = 1;
+        """, (schem_id, file_mtime if file_mtime is not None else -1))
+        got = cur.fetchall()
+        if got:
+            rows = [{"page": r[0], "device_clean": r[1], "device_name": r[2],
+                     "pin": r[3], "direction": r[4], "ref_text": r[5],
+                     "signal": r[6], "x": r[7], "y": r[8]} for r in got]
+    except sqlite3.OperationalError:
+        rows = None
+    if rows is None and pypdf is not None and filepath and os.path.exists(filepath):
+        rows = []
+        ok = True
+        try:
+            reader = _PDF_READERS.get(filepath)
+            if reader is None:
+                reader = pypdf.PdfReader(filepath)
+                _PDF_READERS[filepath] = reader
+            cur.execute("DELETE FROM zuken_pdf_arrowdir WHERE schematic_id = ?;",
+                        (schem_id,))
+            # strony bez referencji pozaarkuszowych i etykiet pinów nie
+            # mają strzałek — pomijamy kosztowny przebieg wektorowy
+            pages_needed = None
+            try:
+                pages_needed = {
+                    r[0] for r in cur.execute(
+                        "SELECT page_number, raw_text FROM zuken_pdf_sheets"
+                        " WHERE schematic_id = ?;", (schem_id,))
+                    if re.search(r"/\d+\s*[.,]\s*[A-Z]\d", r[1] or "")
+                    and re.search(r"\d+/\d+", r[1] or "")}
+            except sqlite3.OperationalError:
+                pages_needed = None
+            ins = []
+            for idx, page in enumerate(reader.pages):
+                if pages_needed is not None and (idx + 1) not in pages_needed:
+                    continue
+                for ent in _page_arrow_entries(page):
+                    ent["page"] = idx + 1
+                    rows.append(ent)
+                    ins.append((schem_id, idx + 1, ent["device_clean"],
+                                ent["device_name"], ent["pin"], ent["direction"],
+                                ent["ref_text"], ent["signal"], ent["x"], ent["y"],
+                                file_mtime))
+            if ins:
+                cur.executemany("""
+                    INSERT INTO zuken_pdf_arrowdir
+                        (schematic_id, page_number, device_clean, device_name,
+                         pin, direction, ref_text, signal, x, y, file_mtime, ver)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1);
+                """, ins)
+            conn.commit()
+        except Exception:
+            ok = False
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        if not ok:
+            rows = []
+    conn.close()
+    _PDF_SCHEM_ARROWS[key] = rows or []
+    return _PDF_SCHEM_ARROWS[key]
 
 
 def _pdf_fuse_boxes(schem_id, filepath, page_num, file_mtime=None):

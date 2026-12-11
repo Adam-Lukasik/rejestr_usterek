@@ -225,6 +225,26 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   (0=ten projekt, 1=ten sam klient, 2=reszta), sortuje, zwraca `history_context`;
   klient z `_resolve_client_for_ps` (param > lists.projekty > zuken_ps_summaries
   > zuken_projects), porównanie `_clients_match`/`_client_key`.
+- Moduły sterownika w asystencie: złącze modułu rozpoznaje
+  `_CIRCUIT_CTRL_CONN_KEYWORDS` (m.in. ACETECH, CARNATION, EVPSS, CODE 3,
+  SWITCH NODE) po funkcji BOM — koniec dostaje rolę 'source'. Zasilanie
+  samego modułu NIE idzie przez złącza wyjść (gruby przewód, osobne oczko
+  -RT przy module): `module_supply` w `_trace_circuit_impl` — kandydaci -RT
+  w lokalizacji złącza ze zgodną funkcją → BFS grafem przez elementy
+  przechodnie → zacisk bezpiecznika z `_ps_fuse_rails` terms/slots
+  (fallback po zgodności `circuits` bezpiecznika, match='circuits').
+  UI: karta końca pokazuje 'Zasilanie modułu: F13 30A · RT14 —[118]→ RT36'.
+- Strzałki kierunku przepływu (E3): na referencjach pozaarkuszowych
+  (`/19.E7`) stoją wektorowe trójkąty 5.7×11.3/11.3×5.7 pt; wierzchołek NA
+  aparat = jego zasilanie/wejście, OD aparatu = wyjście zasilające sieć.
+  Ekstrakcja `_page_arrow_entries` (trójkąt w osi etykiety pinu `n/N`,
+  pitch ~11.3, etykieta aparatu przy pinie 1) → cache `zuken_pdf_arrowdir`
+  (wersjonowany `ver`, unieważniany po mtime; DROP+CREATE przy zmianie
+  algorytmu), leniwo przez `_pdf_schematic_arrowdirs` + precompute w
+  `process_ps_knowledge_base` (~6 s/60 stron, prefiltr stron po raw_text).
+  W trace: `arrow` na końcach + strzałka 'in' unieważnia rolę 'source'
+  ze słów kluczowych (moduł jest wtedy współodbiornikiem na swoim
+  zasilaniu). Walidowane: X4 PS012056 — 12/12 pinów 'out', lampy 'in'.
 - Bezpieczniki w asystencie: `trace_circuit` rozwiązuje element -F przez
   `holder_code` (dokładny kod → sufiks tylko jednoznaczny lub bez prefiksu —
   sufiks w obcej lokalizacji brał cudzy obwód: F12 pokazywał =CAB+MIK-FH12),

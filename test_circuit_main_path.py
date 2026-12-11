@@ -253,6 +253,27 @@ else:
           and _ms149.get("fuse_terminal") == "RT36"
           and "118" in (_ms149.get("wires") or []),
           str(_ms149)[:200])
+    # strzałki kierunku z geometrii schematu: wyjście modułu 'out',
+    # lampy jako odbiorniki 'in'
+    check("PS012056/X149: strzałka 'out' na wyjściu X4:1",
+          (_e149.get("X4") or {}).get("arrow") == "out",
+          str((_e149.get("X4") or {}).get("arrow")))
+    check("PS012056/X149: strzałka 'in' na lampie X147:1",
+          (_e149.get("X147") or {}).get("arrow") == "in",
+          str((_e149.get("X147") or {}).get("arrow")))
+    # ekstrakcja z tabeli cache: wszystkie piny X4 jako wyjścia
+    try:
+        _adb = z.get_db()
+        _arows = _adb.execute(
+            "SELECT pin, direction FROM zuken_pdf_arrowdir a"
+            " JOIN zuken_pdf_schematics s ON s.id = a.schematic_id"
+            " WHERE s.ps_code = 'PS012056' AND a.device_clean = 'X4'").fetchall()
+        _adb.close()
+        check("PS012056/arrowdir: 12 pinów X4, wszystkie 'out'",
+              len(_arows) == 12 and all(r[1] == "out" for r in _arows),
+              str([(r[0], r[1]) for r in _arows])[:160])
+    except Exception as _ex:
+        check("PS012056/arrowdir: 12 pinów X4, wszystkie 'out'", False, str(_ex))
 
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):

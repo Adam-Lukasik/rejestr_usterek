@@ -13837,6 +13837,8 @@ function circuitEndHtml(e) {
   if (ml && ml.max_current) metaBits.push(escapeHtml(ml.max_current));
   if (e.role === 'gnd' && e.shared > 0) metaBits.push(escapeHtml(t('js.zuken.sharedGnd', { n: e.shared })));
   if (e.cust) metaBits.push('⚑ ' + escapeHtml(t('js.zuken.custSplice')));
+  if (e.arrow === 'out') metaBits.push('⇲ ' + escapeHtml(t('js.zuken.arrowOut')));
+  else if (e.arrow === 'in') metaBits.push('⇱ ' + escapeHtml(t('js.zuken.arrowIn')));
   if (e.module_supply && e.module_supply.fuse) {
     const ms = e.module_supply;
     let msTxt = ms.fuse + (ms.rating ? ' ' + ms.rating : '');
