@@ -1,0 +1,31 @@
+# Obraz dla Azure Container Apps — kod wbudowany w obraz (w przeciwieństwie do
+# klasycznego Dockerfile, gdzie kod jest montowany wolumenem).
+# Aktualizacja serwera = rebuild + push do ACR + az containerapp update
+# (skrypt tools/azure_deploy.ps1). Upload ZIP przez /api/server-update NIE
+# utrzyma się — system plików kontenera jest efemeryczny.
+#
+# Budowa z katalogu paczki serwerowej (płaski układ):
+#   docker build -f Dockerfile.azure -t <acr>.azurecr.io/rejestr-usterek:v<VER> .
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# klient PostgreSQL (pg_dump/pg_restore) do kopii zapasowych w trybie PG
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-server.txt .
+RUN pip install --no-cache-dir -r requirements-server.txt
+
+# Cały kod + migracje wbudowane w obraz; data/ przychodzi z wolumenu Azure Files
+COPY . /app
+RUN rm -rf /app/data
+
+ENV RU_DATA_DIR=/app/data \
+    RU_STATIC_DIR=/app \
+    PYTHONUNBUFFERED=1
+
+EXPOSE 5050
+
+CMD ["python", "server_main.py"]

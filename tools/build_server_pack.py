@@ -30,7 +30,7 @@ DOCKER_FILES = [
 # obok docker-compose.pg.yml, żeby na VM wystarczyło:
 #   docker compose -f docker-compose.pg.yml -f docker-compose.azure.yml up -d --build
 AZURE_FILES = [
-    "docker-compose.azure.yml", "Caddyfile", "env.azure.example", "README_AZURE.md",
+    "docker-compose.azure.yml", "Caddyfile", "env.azure.example", "README_AZURE.md", "Dockerfile.azure",
 ]
 
 

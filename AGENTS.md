@@ -609,23 +609,31 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 
 ## Test chmurowy Azure (grudzień 2026, gałąź feature/postgres)
 
-- Cel: serwer centralny na Azure VM (trial 30 dni), klienci desktop sync SQL;
+- Cel: serwer centralny w chmurze (trial 30 dni), klienci desktop sync SQL;
   **Baza wiedzy (pliki) NIGDY nie trafia do chmury** — zostaje lokalnie/nas.
+- **WDROŻONE 11.12 jako serverless** (VM odpadła: trial ma zerowe kwoty na wszystkie
+  rodziny VM, auto-increase odrzucany): Azure Container Apps `rejestr` + PostgreSQL
+  Flexible Server `pg-rejestr` (B1ms, PG15, polandcentral) + Azure Files `appdata`
+  (katalog /app/data) + ACR `acrrejestradam`. RG `rg-rejestr-test`. URL:
+  `https://rejestr.mangodesert-967081d4.polandcentral.azurecontainerapps.io`
+  (TLS automatyczny, bez Caddy'ego). Runbook: `docker/azure/README_AZURE.md`.
+- **Aktualizacja serwera**: `powershell -File tools\azure_deploy.ps1` (build paczki
+  → az acr build zdalny → containerapp update; bump VERSION w app.py przed). Upload ZIP
+  przez /api/server-update NIE działa trwale (efemeryczny FS kontenera).
 - Dwie zapory KB: klient `"SYNC": {"KB_ENABLED": false}` (config/secrets —
   `_kb_sync_enabled()`: `/api/sync/run` pomija KB, `/api/kb-sync` zwraca status
-  'disabled'; tryb SMB z firmowego udziału nieobjęty, bo nic nie wysyła) +
-  serwer env `RU_KB_HUB_DISABLED=1` (`_kb_hub_disabled()`: `/api/kb/hub/*` → 403).
-- Deployment: `docker/azure/` — docker-compose.azure.yml (override: app+PG tylko
-  127.0.0.1 VM, PG też dla tunelu SSH seeda; Caddy 80/443 z LE dla DNS label
-  `*.cloudapp.azure.com`), Caddyfile, env.azure.example, README_AZURE.md (pełny
-  runbook: provisioning → seed → operacja → teardown). build_server_pack.py
-  kopiuje je płasko do paczki; start na VM:
-  `docker compose -f docker-compose.pg.yml -f docker-compose.azure.yml up -d --build`.
-- Seed: tunel SSH `-L 55432:127.0.0.1:5432` + `tools/migrate_sqlite_to_pg.py --reset`.
-  Tabele pochodne Zuken poza sync — dane Zuken w chmurze "zamrożone" z seeda,
-  re-seed wg README po pełnym syncu klientów.
-- Aktualizacja kodu serwera bez SSH: ZIP przez `/api/server-update` w UI
-  (docker-compose/Caddyfile się w nim NIE znajdują — ich zmiana wymaga SSH).
+  'disabled'; tryb SMB nieobjęty) + serwer env `RU_KB_HUB_DISABLED=1` (`/api/kb/hub/*` → 403).
+- Seed zrobiony 11.12: `migrate_sqlite_to_pg.py --reset` z kopii sqlite backup API
+  (129 rekordów, weryfikacja OK); firewall PG: reguła `adam-dom` (IP domu) +
+  `allowazureservices` (0.0.0.0 = ruch azure). Tabele pochodne Zuken poza sync —
+  "zamrożone" z seeda; re-seed wg README po pełnym syncu klientów.
+- az CLI: zainstalowane, ale NIE na PATH w istniejących procesach — wywołanie:
+  `& "C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe" -IBm azure.cli ...`
+  (PowerShell; przez az.cmd w bashu psuje quoting). Logowanie: tenant
+  6fa71205-ca1b-4766-abc7-a13dd1282b21, subskrypcja a32815de-4856-4543-b2bd-362a3791ffbb.
+  Uwaga: `az acr build` streamując logi potrafi paść na cp1250 (UnicodeEncodeError) —
+  build w chmurze i tak dobiega końca, sprawdzać tagi w ACR zamiast logów klienta.
+- Sekrety (hasło PG/klucze) w %TEMP%\pg-admin-pw.txt itp. — do przeniesienia w bezpieczne miejsce.
 
 ## Serwer centralny (Docker)
 
