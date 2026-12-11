@@ -654,9 +654,14 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
 - Backup/restore PG: `pg_dump`/`pg_restore` (format custom, pliki `.pgdump`; narzędzia z `RU_PG_BIN`, PATH
   lub `pgdev/pgsql/bin`); paczki ZIP mają `manifest.engine`. **Scalanie baz (`merge_database`, sync) działa
   tylko SQLite<->SQLite** — w PG zwraca `merge_pg_not_supported` do czasu synchronizacji przyrostowej przez API.
-- Dev lokalnie (bez Dockera): przenośne PG w `pgdev/pgsql` (gitignored; EDB zip), klaster `pgdev/data`,
-  start: `postgres.exe -D pgdev\data -p 5433`, baza testowa `rejestr_test` (`--locale=C`, UTF8),
-  zmienne: `pgdev/pgenv.sh`. Baza PG powinna mieć kolację `C` (porządek jak BINARY w SQLite).
+- Dev lokalnie (bez Dockera): **systemowy PostgreSQL 19** (usługa `postgresql-x64-19`, auto-start
+  z Windows) na porcie **5433**, auth `trust` dla localhost (bez hasła), klient
+  `C:\Program Files\PostgreSQL\19\bin\psql.exe`. Baza testowa `rejestr_tktest` (`--locale=C`, UTF8).
+  Baza PG powinna mieć kolację `C` (porządek jak BINARY w SQLite).
+  Historia: PG17 odinstalowany 11.12.2026 (kopia danych w `C:\Users\adamj\pg17_backup_przed_usunieciem`);
+  przenośne `pgdev/pgsql` wycofane (można skasować — zawierało tylko testowe bazy).
+  Test PG: `RU_DB_ENGINE=postgres RU_DATABASE_URL=postgresql://postgres@127.0.0.1:5433/rejestr_tktest
+  python-embed/WPy64-312101/python/python.exe test_tickets.py` (bazę wcześniej zdropować i utworzyć na czysto).
 - Narzędzia: `tools/migrate_sqlite_to_pg.py --src <db> --dst <url> --reset` (COPY + korekty typów + weryfikacja
   + ANALYZE), `tools/diff_engines.py --pg <url>` (te same żądania HTTP + scenariusz zapisów na SQLite vs PG,
   raport różnic i czasów, błędy SQL), `tools/load_test.py` (równoległe klienty HTTP).
