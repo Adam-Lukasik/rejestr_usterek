@@ -2733,6 +2733,7 @@
           <span id="audit-scan-status" style="margin-left:auto; color:var(--text-muted); font-size:11.5px;"></span>
         </div>
 
+        <div id="audit-stale-banner" style="display:none; margin-bottom:10px; padding:8px 12px; border-radius:8px; background:#fef3c7; border:1px solid #f59e0b; font-size:12.5px; align-items:center; gap:10px; flex-wrap:wrap;"></div>
         <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;" id="audit-tabs">
           <button type="button" class="audit-tab active" data-tab="engineer" onclick="auditSetTab('engineer')">🛠 <span data-i18n="ui.audit.tabEngineer">Do poprawy w Zuken</span> <span class="audit-cnt" id="audit-cnt-engineer"></span></button>
           <button type="button" class="audit-tab" data-tab="internal" onclick="auditSetTab('internal')">📥 <span data-i18n="ui.audit.tabInternal">Do uzupełnienia u nas</span> <span class="audit-cnt" id="audit-cnt-internal"></span></button>
@@ -8178,6 +8179,9 @@ async function loadAudit(ps) {
     AUDIT_STATE.counts = res.counts || {};
     AUDIT_STATE.meta = res.meta || AUDIT_STATE.meta;
     AUDIT_STATE.patches = patches.items || [];
+    AUDIT_STATE.scan = res.scan || null;
+    AUDIT_STATE.scanStale = !!res.scan_stale;
+    AUDIT_STATE.appVersion = res.app_version || '';
     AUDIT_STATE.sel.clear();
     _auditRenderMeta(meta || {});
     renderAudit();
@@ -8231,6 +8235,19 @@ function _auditOpenStatuses(target) {
 function renderAudit() {
   const list = document.getElementById('audit-list');
   const empty = document.getElementById('audit-empty');
+  const sb = document.getElementById('audit-stale-banner');
+  if (sb) {
+    if (AUDIT_STATE.scanStale) {
+      const sc = AUDIT_STATE.scan || {};
+      const when = sc.at ? String(sc.at).slice(0, 16).replace('T', ' ') : t('ui.audit.scanNever');
+      sb.style.display = 'flex';
+      sb.innerHTML = `<span>⚠ ${escapeHtml(t('ui.audit.scanStale', { d: when, v: sc.version || '?', cur: AUDIT_STATE.appVersion || '?' }))}</span>` +
+        `<button type="button" class="btn-secondary-action audit-admin" style="padding:4px 10px; font-size:12px;" onclick="auditStartScan()">🔍 ${escapeHtml(t('ui.audit.scan'))}</button>`;
+    } else {
+      sb.style.display = 'none';
+      sb.innerHTML = '';
+    }
+  }
   const meta = AUDIT_STATE.meta || { categories: {}, statuses: {} };
   const c = AUDIT_STATE.counts || {};
   document.getElementById('audit-cnt-engineer').textContent = c['engineer:open'] ? `(${c['engineer:open']})` : '';
@@ -8814,7 +8831,29 @@ function auditCircuitHintsHtml(cp) {
   }
   (cp.audit_issues || []).forEach(i => parts.push(
     `<div style="font-size:11.5px; color:#b45309;">⚠ ${escapeHtml(t('js.audit.knownIssue'))}: <a href="#" onclick="event.preventDefault(); auditOpenIssue(${i.id})">${escapeHtml(i.title)}</a></div>`));
-  return parts.length ? `<div style="margin:0 0 8px; padding:6px 10px; background:rgba(234,88,12,0.06); border:1px dashed rgba(234,88,12,0.4); border-radius:8px;">${parts.join('')}</div>` : '';
+  const auditBox = parts.length ? `<div style="margin:0 0 8px; padding:6px 10px; background:rgba(234,88,12,0.06); border:1px dashed rgba(234,88,12,0.4); border-radius:8px;">${parts.join('')}</div>` : '';
+  return auditBox + circuitHistoryHtml(cp);
+}
+
+/* Usterki historyczne dotykające urządzeń tego obwodu (dopasowanie po
+   symbolach z opisów usterek i wariantów — słabsze niż tekstowe, pokazać
+   z oznaczeniem urządzeń). */
+function circuitHistoryHtml(cp) {
+  const hist = cp.circuit_history || [];
+  if (!hist.length) return '';
+  const tierLbl = { 0: t('js.zuken.chTierExact'), 1: t('js.zuken.chTierFeed'), 2: t('js.zuken.chTierGnd'), 3: t('js.zuken.chTierEnd') };
+  const rows = hist.map(h => {
+    const devs = (h.devices || []).map(d => `<span style="font-family:var(--font-mono,monospace); font-size:10.5px; font-weight:700; color:#0369a1; background:rgba(2,132,199,0.10); border:1px solid rgba(2,132,199,0.3); padding:0 5px; border-radius:4px;">${escapeHtml(d)}</span>`).join(' ');
+    const sols = (h.solution_titles || []).filter(Boolean).slice(0, 2).join(' · ');
+    const scope = h.same_ps ? '' : ` <span style="color:#b45309;">[${escapeHtml(h.projekt || '')}]</span>`;
+    return `<div style="font-size:11.5px; padding:2px 0;">
+      <a href="#" style="font-weight:700;" onclick="event.preventDefault(); openDefectPreview('${h.record_id}')">${escapeHtml(h.element || h.typ || ('#' + h.record_id))}</a>${scope}
+      <span style="color:var(--text-muted);">— ${escapeHtml(tierLbl[h.tier] || '')}:</span> ${devs}
+      ${h.n_solutions ? `<span style="color:var(--text-muted);"> · 💡${h.n_solutions}${sols ? ' ' + escapeHtml(sols) : ''}</span>` : ''}
+    </div>`;
+  }).join('');
+  return `<div style="margin:0 0 8px; padding:6px 10px; background:rgba(2,132,199,0.05); border:1px dashed rgba(2,132,199,0.4); border-radius:8px;">
+    <div style="font-size:11px; font-weight:800; color:#0369a1; margin-bottom:3px;">🔧 ${escapeHtml(t('js.zuken.circuitHistory', { n: hist.length }))}</div>${rows}</div>`;
 }
 
 /* Standalone widok obudowy złącza dla reworka — bez kontekstu obwodu. */

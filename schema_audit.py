@@ -1737,6 +1737,35 @@ def reset_issues(ps, detectors=None):
     return len(ids)
 
 
+def _app_version():
+    """Wersja programu z app.py (leniwie — unika cyklu importów; ''
+    poza kontekstem aplikacji)."""
+    try:
+        import sys as _sys
+        for mod in ("app", "server_main", "__main__"):
+            m = _sys.modules.get(mod)
+            v = getattr(m, "VERSION", "") if m else ""
+            if v:
+                return str(v)
+    except Exception:
+        pass
+    return ""
+
+
+def scan_meta(ps):
+    """Meta ostatniego skanu PS z app_state: {at, version, stages} lub None."""
+    try:
+        conn = zs.get_db()
+        row = conn.execute("SELECT value FROM app_state WHERE key=?",
+                           (f"audit_scan:{(ps or '').strip().upper()}",)).fetchone()
+        conn.close()
+        if row and row[0]:
+            return json.loads(row[0])
+    except Exception:
+        pass
+    return None
+
+
 def run_scan(ps, stages=("data",), progress=None, reset=False):
     """Uruchamia wykrywacze dla PS i aktualizuje rejestr. Zwraca podsumowanie.
     reset=True (dev): najpierw czyści auto-zgłoszenia PS → efekt pierwszego
@@ -1794,6 +1823,15 @@ def run_scan(ps, stages=("data",), progress=None, reset=False):
         conn.commit()
     except Exception:
         conn.rollback()
+    try:
+        cur.execute(
+            "INSERT INTO app_state (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (f"audit_scan:{ps}", json.dumps(
+                {"at": now, "version": _app_version(), "stages": list(stages)})))
+        conn.commit()
+    except Exception:
+        pass
     conn.close()
     return summary
 
@@ -2242,8 +2280,19 @@ def list_issues(ps, target=None, status=None, category=None, q="", lang="pl"):
     patches = cur.execute("SELECT COUNT(*) FROM zuken_data_patches WHERE ps_code=? AND status='active'",
                           ((ps or "").upper(),)).fetchone()[0]
     conn.close()
+    scan = scan_meta(ps)
+    scan_stale = True
+    if scan and scan.get("at"):
+        curv = _app_version()
+        ver_mismatch = bool(curv) and (scan.get("version") or "") != curv
+        try:
+            age_days = (datetime.now() - datetime.fromisoformat(str(scan["at"])[:19])).days
+        except Exception:
+            age_days = 0
+        scan_stale = ver_mismatch or age_days > 30
     return {"items": items, "counts": dict(counts), "patches_active": patches,
-            "revision": None, "meta": meta(lang)}
+            "revision": None, "meta": meta(lang),
+            "scan": scan, "scan_stale": scan_stale, "app_version": _app_version()}
 
 
 def badge_count(ps):

@@ -274,6 +274,20 @@ else:
               str([(r[0], r[1]) for r in _arows])[:160])
     except Exception as _ex:
         check("PS012056/arrowdir: 12 pinów X4, wszystkie 'out'", False, str(_ex))
+    # historia napraw na urządzeniach obwodu: usterka rozpiętego X155
+    # (bez wzmianki o X149 w opisie) znajdowana przez tor zasilania
+    _ch149 = _x149.get("circuit_history") or []
+    check("PS012056/X149: historia obwodu z usterką X155",
+          any("X155" in (h.get("devices") or []) and h.get("tier") == 1 for h in _ch149),
+          str([(h.get("devices"), h.get("tier")) for h in _ch149])[:160])
+    _ch147 = (trace("PS012056", "X147") or {}).get("circuit_history") or []
+    check("PS012056/X147: ta sama usterka z wspólnego segmentu",
+          any("X155" in (h.get("devices") or []) for h in _ch147),
+          str([(h.get("devices"), h.get("tier")) for h in _ch147])[:160])
+    _ch192 = (trace("PS012056", "X192") or {}).get("circuit_history") or []
+    check("PS012056/X192: usterka X155 NIE wyciągana na obcym obwodzie",
+          not any("X155" in (h.get("devices") or []) for h in _ch192),
+          str([(h.get("devices"), h.get("tier")) for h in _ch192])[:160])
 
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):

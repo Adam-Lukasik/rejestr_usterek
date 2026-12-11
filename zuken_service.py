@@ -12460,7 +12460,120 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             "evpss": evpss_out, "loads": loads_out, "main_path": main_path, "main_candidates": main_candidates,
             "block_taps": block_taps,
             "more_signals": more_signals, "conn_meta": conn_meta,
+            "circuit_history": _circuit_defect_history(ps_code, loads_out, main_path, lang=lang),
             "reworks": reworks, "alternates": alternates[:8]}
+
+
+_DEFECT_DEV_RE = re.compile(
+    r"\b(?:X-?[0-9]{1,4}[A-Z]?|F-?[0-9]{1,3}[A-Z]?|FH[0-9]+|FR[0-9]+|RT[0-9]+|SP[0-9]+|K[0-9]{1,3}[A-Z]?|M[0-9]{1,3})\b")
+
+
+def _defect_device_index(cur):
+    """Indeks urządzeń wymienionych w rejestrze usterek:
+    {device_clean: [wpis]}. Tekst: element/typ/opis usterki + tytuł/opis
+    wariantów. Wpis: rekord + najlepszy pasujący wariant (jeśli symbol
+    pochodzi z wariantu)."""
+    idx = {}
+    rows = cur.execute("""
+        SELECT r.id AS record_id, r.projekt, r.klient, r.element, r.typ,
+               r.opisProblem, r.created, s.id AS solution_id, s.numer,
+               s.tytul, s.opis
+        FROM records r LEFT JOIN solutions s ON s.record_id = r.id
+        ORDER BY r.created DESC;""").fetchall()
+    recs = {}
+    for r in rows:
+        rid = r["record_id"]
+        rec = recs.get(rid)
+        if rec is None:
+            rec = recs[rid] = {
+                "record_id": rid, "projekt": r["projekt"] or "",
+                "klient": r["klient"] or "", "element": r["element"] or "",
+                "typ": r["typ"] or "", "created": r["created"] or "",
+                "solutions": [], "devices": {}}
+        if r["solution_id"]:
+            rec["solutions"].append({"id": r["solution_id"], "numer": r["numer"],
+                                     "tytul": r["tytul"] or "", "opis": r["opis"] or ""})
+        parts = [(r["element"] or ""), (r["typ"] or ""), (r["opisProblem"] or ""),
+                 (r["tytul"] or ""), (r["opis"] or "")]
+        for sym in _DEFECT_DEV_RE.findall(" ".join(parts).upper()):
+            cl = (clean_device_code(sym) or sym).upper()
+            if len(cl) < 2 or not re.match(r"^[A-Z]{1,2}\d", cl):
+                continue
+            # wariant z symbolem wygrywa jako przypisanie
+            cur_sol = r["solution_id"] if (sym in (r["tytul"] or "").upper()
+                                           or sym in (r["opis"] or "").upper()) else None
+            prev = rec["devices"].get(cl)
+            if prev is None or (cur_sol and not prev):
+                rec["devices"][cl] = cur_sol or (prev or None)
+    for rec in recs.values():
+        for dev, sol in rec["devices"].items():
+            idx.setdefault(dev, []).append((rec, sol))
+    return idx
+
+
+def _circuit_defect_history(ps_code, loads_out, main_path, lang="pl", limit=8):
+    """Usterki historyczne dotykające urządzeń tego obwodu. Ranga:
+    exact = wspomniane złącze zapytania, feed/gnd = urządzenie na torze
+    zasilania/masy, end = inne złącze-koniec obwodu."""
+    try:
+        dev_tier = {}   # device_clean -> tier int (0 najmocniejszy)
+
+        def _mark(dev, tier):
+            cl = (clean_device_code(dev or "") or "").upper()
+            if not cl or len(cl) < 2:
+                return
+            if cl not in dev_tier or tier < dev_tier[cl]:
+                dev_tier[cl] = tier
+
+        for ld in loads_out or []:
+            _mark(ld.get("clean") or ld.get("device"), 0)
+            for pin in ld.get("pins") or ():
+                tier = 1 if pin.get("role") == "feed" else 2 if pin.get("role") == "gnd" else 3
+                for e in pin.get("ends") or ():
+                    _mark(e.get("clean") or e.get("device"), 3)
+                    for h in e.get("path") or []:
+                        _mark(h.get("from_clean"), tier)
+                        _mark(h.get("to_clean"), tier)
+        for h in (main_path or {}).get("hops") or []:
+            _mark(h.get("from_clean"), 1)
+            _mark(h.get("to_clean"), 1)
+        if not dev_tier:
+            return []
+        conn = get_db()
+        try:
+            idx = _defect_device_index(conn.cursor())
+        finally:
+            conn.close()
+        target_ps = (ps_code or "").strip().upper()
+        hits = {}
+        for dev, tier in dev_tier.items():
+            for rec, sol in idx.get(dev) or []:
+                h = hits.get(rec["record_id"])
+                if h is None:
+                    h = hits[rec["record_id"]] = {
+                        "record_id": rec["record_id"], "projekt": rec["projekt"],
+                        "klient": rec["klient"], "element": rec["element"],
+                        "typ": rec["typ"], "created": rec["created"],
+                        "devices": [], "tier": 9, "solutions": rec["solutions"],
+                        "solution_id": None}
+                h["tier"] = min(h["tier"], tier)
+                if dev not in h["devices"]:
+                    h["devices"].append(dev)
+                if sol:
+                    h["solution_id"] = h["solution_id"] or sol
+        out = sorted(hits.values(),
+                     key=lambda h: (0 if (h["projekt"] or "").strip().upper() == target_ps else 1,
+                                    h["tier"], -len(h["devices"])))
+        for h in out:
+            h["devices"] = sorted(h["devices"])[:8]
+            h["n_solutions"] = len(h["solutions"])
+            h["solution_titles"] = [sl.get("tytul") or "" for sl in h["solutions"][:3]]
+            h.pop("solutions", None)
+            h["same_ps"] = (h["projekt"] or "").strip().upper() == target_ps
+        return out[:limit]
+    except Exception as e:
+        print(f"[TRACE] circuit defect history: {e}")
+        return []
 
 
 def get_ps_connector_types(ps_code):

@@ -533,6 +533,16 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
 - Test UI bez klikania: headless Edge + CDP (node 22 ma globalny WebSocket),
   `openAiDiagnosisModal({projekt, default_query})`, zrzut `Page.captureScreenshot`.
 
+## Kontrola schematów — świeżość skanu
+
+- `run_scan` zapisuje meta skanu w `app_state` klucz `audit_scan:<PS>` (JSON
+  {at, version, stages}); `list_issues` zwraca `scan`/`scan_stale`/`app_version`
+  — stale gdy brak skanu, inna wersja programu albo skan starszy niż 30 dni.
+- UI Kontroli pokazuje wtedy baner `audit-stale-banner` z przyciskiem skanu
+  (zgłoszenia z detektorów NIE zamykają się same przy zmianie kodu detektora —
+  zamykają się dopiero przy kolejnym skanie; stąd incydent 11.12: zgłoszenia
+  D02 z 25.11 wisiały jako "Nowe" mimo poprawionych wykluczeń bezpiecznikowych).
+
 ## Kontrola schematów (schema_audit.py)
 
 Rejestr błędów/braków w danych Zuken + łatki-nakładki dla asystenta + eksport
@@ -668,6 +678,9 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   Lokalne testy: kontenery `rejestr-usterek` (wolumen `build/server/rejestr_usterek_serwer`
   → `/app`, port 127.0.0.1:5050, PG przez `rejestr-usterek-db` postgres:15) — rebuild paczki
   (`build_server_pack.py`, NIGDY nie rusza `data/`) + `docker restart rejestr-usterek`
+  KONFLIKT PORTU: kontener trzyma 127.0.0.1:5050 — aplikacja desktopowa też używa 5050,
+  więc przy testach desktopu przeglądarka/webview trafia do kontenera (stary kod, ścieżki
+  /app/data). Przed testami desktopu: `docker stop rejestr-usterek` (startuje z Dockerem).
   wystarczy do przetestowania nowej wersji serwera.
 - Klienci: przeglądarka `http://serwer:5050` lub portable exe z `"server_url"` w
   `desktop_config.json` — wtedy klient jest thin-clientem (bez lokalnej bazy).
@@ -868,6 +881,22 @@ wielopinowych):
   sygnałów E3 — idą do tooltipu); przewód z zapytania wyróżniony tłem.
 - **Zapytany element**: półprzezroczyste podświetlenie tła, nie ramka.
 - Pasek postępu: `zukenLoadingHtml` (+ placeholder `#zuken-circuit-loading`).
+
+## Asystent obwodów: historia napraw na obwodzie (grudzień 2026)
+
+- `_defect_device_index` (zuken_service) indeksuje symbole urządzeń
+  (`_DEFECT_DEV_RE`: X/F/FH/FR/RT/SP/K/M + numer) z element/typ/opisProblem
+  rekordów + tytułów/opisów wariantów — liczone na żywo przy zapytaniu
+  (rejestr ~150 wpisów, koszt znikomy, brak tabeli cache).
+- `_circuit_defect_history` w `trace_circuit` dopasowuje usterki po przecięciu
+  z urządzeniami obwodu; tier: 0=złącze zapytania, 1=tor zasilania, 2=tor masy,
+  3=koniec-odbiornik; sort: ten sam PS → tier → liczba trafionych urządzeń.
+  Wynik w `circuit_history` (record_id, devices, tier, solution_titles,
+  same_ps). UI: niebieska sekcja `circuitHistoryHtml` pod podpowiedziami audytu,
+  link otwiera `openDefectPreview` (rekordy zawsze w STATE.records).
+- Usterka bez symbolu złącza w opisie (np. tylko "rozpięte X155" w wariancie)
+  jest znajdowana przy zapytaniu o odbiorniki zasilane przez to złącze —
+  regresja w test_circuit_main_path (X149/X147 vs X192).
 
 ## Asystent obwodów: faza 2 i 3 (gotowe)
 
