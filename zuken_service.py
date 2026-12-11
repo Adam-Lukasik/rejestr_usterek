@@ -8830,9 +8830,10 @@ def _strip_holder_rating_text(s):
 
 
 # Słowa kluczowe w funkcji/opisie złącza wskazujące, że jest to złącze
-# modułu sterownika (Acetech, Carnation, EVPSS, Inomatic, ...).
+# modułu sterownika (Acetech, Carnation, EVPSS, Inomatic, CODE3 Switch Node, ...).
 _CIRCUIT_CTRL_CONN_KEYWORDS = re.compile(
-    r"\b(ACETECH|CARNATION|EVPSS|INOMATIC|OXP|CONTROLLER|STEROWNIK|ECU|MODULE|MODU[LŁ])\b",
+    r"\b(ACETECH|CARNATION|EVPSS|INOMATIC|OXP|CONTROLLER|STEROWNIK|ECU|MODULE|MODU[LŁ]"
+    r"|CODE\s*3|SWITCH\s+NODE)\b",
     re.IGNORECASE)
 
 

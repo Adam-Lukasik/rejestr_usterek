@@ -224,6 +224,26 @@ else:
           bool(_sw3) and any("S106" in (h.get("internal_label") or "") for h in _sw3),
           str([h.get("internal_label") for h in _sw3]))
 
+    # X149 — lampa maski zasilana z wyjścia modułu CODE3 Switch Node:
+    # złącze X4 (funkcja 'Switch Node') musi być końcem-źródłem toru
+    # zasilania, nie zwykłym odbiornikiem.
+    _x149 = trace("PS012056", "X149") or {}
+    _l149 = next((l for l in (_x149.get("loads") or []) if l.get("clean") == "X149"), {})
+    _p149 = {p["pin"]: p for p in _l149.get("pins", [])}
+    check("PS012056/X149: pin 1 to tor zasilania (feed)",
+          (_p149.get("1") or {}).get("role") == "feed",
+          str(((_p149.get("1") or {}).get("role"))))
+    _e149 = {e.get("clean"): e for e in (_p149.get("1") or {}).get("ends", [])}
+    check("PS012056/X149: zasilanie z X4:1 modułu CODE3 Switch Node",
+          (_e149.get("X4") or {}).get("role") == "source",
+          str([(k, v.get("role")) for k, v in _e149.items()]))
+    _h149 = set()
+    for _hh in (_e149.get("X4") or {}).get("path", []):
+        _h149.add(_hh.get("from_clean"))
+        _h149.add(_hh.get("to_clean"))
+    check("PS012056/X149: tor przez SP44/X155/SP4",
+          {"SP44", "X155", "SP4"} <= _h149, str(sorted(_h149)))
+
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):
     skip("dane PS012732", "brak projektu w bazie")
