@@ -442,8 +442,17 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   `data/terms_seed.json` → `tools/seed_terms.py`; eksport przez
   `SYSTEM_TABLES` + `DELETE_WHERE`/`TABLE_ROW_OVERRIDES` w
   export_migrations (wpisy `local` przetrwają update). Frontend: `tr()`,
-  `origTitle()`. Wyszukiwanie po tłumaczonych nazwach: `_term_token_expand`
-  w `_query_token_groups`. `explain_device_code` dla `de` tłumaczy
+  `origTitle()`. Wyszukiwanie po tłumaczonych nazwach: `_query_token_groups`
+  podstawia tokeny zapytania pokrywające pełne tłumaczenie wpisu
+  wielowyrazowego formą oryginalną (precyzyjne grupy per-token);
+  klika `_term_token_expand` NIE jest już używana do grup — łączyła
+  wszystkie tokeny wpisu w chmurę synonimów i zatruwała dopasowanie
+  (GND expandowało do 265 tokenów, "siren cancel" trafiało w
+  rejestrator/telematykę). Gdy forma wpisu jest w innym języku niż
+  sygnały projektu i precyzyjne grupy nic nie trafiają, `_match_signals`
+  odpala wariant zapasowy `groups.loose` (jedna grupa scalona per wpis).
+  Warianty GND sygnału degradowane w rankingu, gdy zapytanie nie
+  zawiera gnd/masa/earth (`_CIRCUIT_GND_TOKENS`). `explain_device_code` dla `de` tłumaczy
   `desc_en` słownikiem (glossary nie ma desc_de).
 - Nowe typy bazy wiedzy: tablica `KB_TYPES` w HTML + obsługa w backendzie.
 - Ścieżki plików KB: zawsze przez `zuken_service.resolve_kb_filepath(..., heal_db=True)`
