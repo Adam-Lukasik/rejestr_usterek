@@ -8929,6 +8929,8 @@ _CIRCUIT_STOP_TOKENS = {
 }
 
 # Synonimy pojęć w nazwach obwodów (PL <-> EN / skróty z raportów Zuken)
+_CIRCUIT_GND_TOKENS = {"GND", "MASA", "MASSE", "EARTH", "GROUND"}
+
 _CIRCUIT_SYNONYMS = {
     "GNIAZDO": {"SOCKET", "JACK", "SKT", "OUTLET"},
     "GNIAZDKO": {"SOCKET", "JACK", "SKT", "OUTLET"},
@@ -9033,15 +9035,26 @@ def _match_signals(query, sig_nodes, limit=6, groups=None):
             return []
         groups = [{tk} | _CIRCUIT_SYNONYMS.get(tk, set()) for tk in q_toks]
     allv = set().union(*groups)
+    # degradacja wariantów masowych: sygnał z tokenem GND/MASA/… przy
+    # zapytaniu bez słowa masy schodzi za trafienia nie-masowe — wariant
+    # 'GND Siren Cancel' nie wypycha właściwego sygnału z góry listy
+    # zapytanie dotyczy masy, gdy którakolwiek grupa składa się z samych
+    # tokenów masowych (token 'gnd/masa' + ich synonimy tworzą taką grupę)
+    q_gnd = any(g and g <= _CIRCUIT_GND_TOKENS for g in groups)
     scored = []
     for sig in sig_nodes:
         s_toks = set(_circuit_tokens(sig))
         if not s_toks:
             continue
         if all(g & s_toks for g in groups):
-            scored.append((len(s_toks - allv), len(s_toks), sig))
+            gnd_pen = 1 if (s_toks & _CIRCUIT_GND_TOKENS) and not q_gnd else 0
+            scored.append((gnd_pen, len(s_toks - allv), len(s_toks), sig))
     scored.sort()
-    return [s for _, _, s in scored[:limit]]
+    out = [s for _, _, _, s in scored[:limit]]
+    loose = getattr(groups, "loose", None)
+    if not out and loose:
+        return _match_signals(query, sig_nodes, limit=limit, groups=loose)
+    return out
 
 
 def _tokens_match(a, b):
@@ -9145,6 +9158,42 @@ def _alias_map(cur):
     return m
 
 
+def _term_phrase_substitutions(q_toks, cur=None):
+    """Pokrycie tokenów zapytania CAŁYMI frazami słownika tłumaczeń.
+    Zwraca [(pokryte_tokeny_zapytania, tokeny_formy)] — zachłannie od
+    najdłuższych fraz, bez nakładania. Zastępuje dawne rozszerzanie
+    kliką tokenów, która mieszała wszystkie wyrazy frazy z jej
+    tłumaczeniami bez pozycji (GND -> 265 tokenów) i zatruwała grupy."""
+    qs = set(q_toks)
+    if not qs:
+        return []
+    cands = []
+    for form, e in (_terms_map(cur) or {}).items():
+        if e.get("kind") == "jargon":
+            continue
+        ftoks = [t for t in dict.fromkeys(_circuit_tokens(form or "")) if t]
+        if not ftoks:
+            continue
+        best = None
+        for txt in (form, e.get("pl"), e.get("en"), e.get("de")):
+            tt = {t for t in _circuit_tokens(txt or "") if t}
+            if tt and tt <= qs and (best is None or len(tt) > len(best)):
+                best = tt
+        if best:
+            alltxt = " ".join(x for x in (form, e.get("pl"), e.get("en"),
+                                          e.get("de")) if x)
+            all_toks = {t for t in _circuit_tokens(alltxt) if t}
+            cands.append((len(best), best, ftoks, all_toks))
+    cands.sort(key=lambda c: -c[0])
+    out, claimed = [], set()
+    for _n, cov, ftoks, all_toks in cands:
+        if cov & claimed:
+            continue
+        claimed |= cov
+        out.append((cov, ftoks, all_toks))
+    return out
+
+
 def _query_token_groups(query, cur=None):
     """Grupy tokenów zapytania do dopasowania:
     {token} ∪ synonimy ∪ tokeny aliasów frazowych. Alias jednosłowowy
@@ -9155,6 +9204,25 @@ def _query_token_groups(query, cur=None):
     q_toks = _circuit_tokens(query)
     if not q_toks:
         return []
+    # podstawienie frazowe słownika: tokeny pokryte całą frazą-tłumaczeniem
+    # ('kasowanie syreny' = pl dla 'Siren Cancel') zastępujemy tokenami
+    # formy oryginalnej — precyzyjnie, zamiast kliki wszystkich tokenów
+    if cur is not None:
+        try:
+            subs = _term_phrase_substitutions(q_toks, cur)
+        except Exception:
+            subs = []
+        loose_units = []
+        loose_leftover = []
+        if subs:
+            covered_ph = set()
+            form_toks = []
+            for cov, ftoks, all_toks in subs:
+                covered_ph |= cov
+                form_toks.extend(ftoks)
+                loose_units.append(all_toks)
+            loose_leftover = [t for t in q_toks if t not in covered_ph]
+            q_toks = loose_leftover + form_toks
     covered = set()
     groups = []
     if cur is not None:
@@ -9183,17 +9251,13 @@ def _query_token_groups(query, cur=None):
     for t in q_toks:
         if t not in covered:
             groups.append({t} | _CIRCUIT_SYNONYMS.get(t, set()))
-    # ekwiwalenty ze słownika tłumaczeń: zapytanie po przetłumaczonej nazwie
-    # ('centralny zamek') trafia w sygnały po DE/EN ('VERSORGUNG
-    # ZENTRALVERRIEGELUNG', 'CENTRAL LOCKING') — tokeny w grupie to OR,
-    # więc rozszerzenie tylko podnosi recall.
-    expand = _term_token_expand(cur)
-    if expand:
-        for g in groups:
-            extra = set()
-            for t in g:
-                extra |= expand.get(t, set())
-            g |= extra
+    if loose_units:
+        class _Groups(list):
+            pass
+        out = _Groups(groups)
+        out.loose = [set(u) for u in loose_units] + [
+            {t} | _CIRCUIT_SYNONYMS.get(t, set()) for t in loose_leftover]
+        return out
     return groups
 
 

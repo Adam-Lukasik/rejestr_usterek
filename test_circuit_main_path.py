@@ -302,6 +302,49 @@ else:
           (_e12.get("RT22") or {}).get("base_vehicle") == "factory_feed",
           str((_e12.get("RT22") or {}).get("base_vehicle")))
 
+    # dopasowanie nazw sygnałów: czyste grupy bez kliki słownika,
+    # zapytanie po polsku trafia tak samo jak po oryginale, warianty GND zdegradowane
+    try:
+        _qc = z.get_db()
+        _cur = _qc.cursor()
+        _g_en = z._query_token_groups("siren cancel", _cur)
+        _g_pl = z._query_token_groups("kasowanie syreny", _cur)
+        check("match/siren-cancel: grupy czyste (bez zatrucia kliką)",
+              all(len(g) <= 3 for g in _g_en) and len(_g_en) == 2,
+              str([sorted(g) for g in _g_en])[:160])
+        _ids056, _ = z._ps_project_ids(_cur, "PS012732")
+        _sn = z._signal_node_map(_cur, _ids056)
+        _m_en = z._match_signals("siren cancel", _sn, groups=_g_en)
+        _m_pl = z._match_signals("kasowanie syreny", _sn, groups=_g_pl)
+        check("match/siren-cancel: trafienia tylko z rodziny Siren Cancel",
+              _m_en and all("siren cancel" in m.lower() for m in _m_en[:3])
+              and not any(m in ("GND", "Siren Aktiv") for m in _m_en),
+              str(_m_en[:4])[:160])
+        check("match/kasowanie-syreny: zapytanie po polsku = po oryginale",
+              _m_pl[:2] == _m_en[:2] and bool(_m_pl),
+              str(_m_pl[:3])[:160])
+        check("match/siren-cancel: wariant GND zdegradowany na koniec",
+              len(_m_en) < 2 or not _m_en[0].upper().startswith("GND"),
+              str(_m_en[:3])[:120])
+        _qc.close()
+    except Exception as _ex:
+        check("match/siren-cancel: grupy czyste (bez zatrucia kliką)", False, str(_ex))
+    _sc = trace("PS012732", "siren cancel") or {}
+    _sc_loads = {(l.get("clean") or "") for l in (_sc.get("loads") or [])}
+    _sc_ends = {e.get("clean"): e for l in (_sc.get("loads") or [])
+                for pp in l.get("pins") or [] for e in pp.get("ends") or []}
+    check("PS012732/siren-cancel: rozwiązanie bez zlepku innych sygnałów",
+          "GND," not in str((_sc.get("resolved") or {}).get("label") or "")
+          and "Siren Aktiv" not in str((_sc.get("resolved") or {}).get("label") or ""),
+          str((_sc.get("resolved") or {}).get("label"))[:120])
+    check("PS012732/siren-cancel: źródło na wejściu Acetecha X398:14",
+          "X398" in _sc_ends and (_sc_ends["X398"].get("pin") or "") == "14",
+          str([(k, v.get("pin")) for k, v in list(_sc_ends.items())[:6]])[:140])
+    check("PS012732/siren-cancel: tor przez X33/X303",
+          any("X303" in (h.get("to_clean") or "") or "X33" in (h.get("to_clean") or "")
+              for e in _sc_ends.values() for h in (e.get("path") or [])),
+          "brak przejścia")
+
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):
     skip("dane PS012732", "brak projektu w bazie")
