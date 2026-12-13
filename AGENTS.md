@@ -558,19 +558,6 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   zabudowym S2) też łapie się w factory_feed — zamortyzowane tym, że
   fuse rails i tak wykluczają te zaciski.
 
-- IMPLEMENTACJA (13.12.2026): `base_vehicle_iface()` w zuken_service —
-  klasyfikator końcówek granicy pojazdu bazowego: 'battery' (funkcja BOM
-  "AUX/CHASS Battery"), 'factory_fuse' (artykuł MIDIVAL/fuse terminal),
-  'factory_feed' (funkcja/sygnał zaczyna się od AUX/CHASS + przekrój ≥16 mm²;
-  uwaga: dotyczy CAŁEGO przewodu, więc oba końce pary oczko-oczko są ciszone,
-  także strona zabudowy jak RT12 inwertera — decyzja Adama: to nie szum,
-  ale akceptowalne, bo montaż oczywisty). D02 w audycie je wyklucza
-  (wymagało cross_section w ctx.connections); trace_circuit dokłada
-  `base_vehicle` do końców -RT, UI badge 🚐 (js.zuken.baseVehicle.*).
-  Znane braki: "AUX - Main switch" (przewody 271/272 przy fabryczno-
-  zabudowym S2) też łapie się w factory_feed — zamortyzowane tym, że
-  fuse rails i tak wykluczają te zaciski.
-
 ## Kontrola schematów — świeżość skanu
 
 - `run_scan` zapisuje meta skanu w `app_state` klucz `audit_scan:<PS>` (JSON
