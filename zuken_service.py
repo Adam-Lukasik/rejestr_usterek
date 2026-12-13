@@ -9928,6 +9928,55 @@ def _circuit_extend_adjacency(cur, adj, ps_code, dev_funcs=None, bom_names=None)
                 _te["_fuse_clean"] = _fc
                 _te["_fuse_dev"] = clean2dev.get(_fc) or ""
 
+    # ── szyny zbiorcze wykryte wektorowo na schemacie ('bars'): miedziana
+    # listwa łącząca odczepy -RT i strony szynowe elementów -F istnieje
+    # fizycznie zawsze, nie tylko przy zapytaniu o bezpiecznik-członek —
+    # bez tej krawędzi tor z odczepu (np. RT128 za F22) nie może dotrzeć
+    # przez szynę do zasilania (RT8 → bateria) i tracer schodzi w obce
+    # gałęzie (ładowarka przez F3). Węzeł ZW jako hub z krawędziami
+    # 'busbar' do wszystkich odczepów; elementy -F są już w grafie
+    # krawędziami 'fuse' terminal↔terminal (ich strona szynowa pokrywa
+    # się z odczepem). Meta _rail_rail pozwala trace przycinać obce
+    # obwody po wejściu na szynę. Węzeł trafia do internal_devs jak
+    # węzły SZYNA banków -U — przelotowość w BFS nie zabrania
+    # rysowania prostokąta szyny na diagramie.
+    _zw_nodes = {}
+    for _fc, _bmap in (_rails.get("bars") or {}).items():
+        for _term, _bi in (_bmap or {}).items():
+            _zw = (_bi.get("node") or "").strip()
+            if not _zw:
+                continue
+            if _zw not in _zw_nodes:
+                _zw_nodes[_zw] = {"label": _bi.get("label") or "",
+                                  "holder": _bi.get("holder") or "",
+                                  "taps": [], "patch_id": _bi.get("patch_id") or 0}
+            for _bt in (_bi.get("taps") or ()):
+                if _bt not in _zw_nodes[_zw]["taps"]:
+                    _zw_nodes[_zw]["taps"].append(_bt)
+            if not _zw_nodes[_zw]["holder"] and (_bi.get("holder") or ""):
+                _zw_nodes[_zw]["holder"] = _bi["holder"]
+    for _zw, _zi in _zw_nodes.items():
+        if len(_zi["taps"]) < 2:
+            continue
+        _znode = (_zw, "")
+        adj.setdefault(_znode, {})
+        internal_devs.add(_zw)
+        _zlbl = _zi["label"] or clean_device_code(_zw) or _zw
+        for _tap in _zi["taps"]:
+            for _nd in [nd for nd in list(adj.keys())
+                        if nd[0] == _tap and nd != _znode]:
+                _link_nodes(_znode, _nd, "busbar", _zlbl)
+                _re = adj.get(_znode, {}).get(_nd)
+                if isinstance(_re, dict):
+                    if "_rail_rail" not in _re:
+                        _re["_rail_rail"] = _zw
+                        _re["_rail_elem"] = ""
+                        _re["_rail_feed"] = ""
+                    if _zi["holder"]:
+                        _re["_bar_holder"] = _zi["holder"]
+                    if _zi["patch_id"]:
+                        _re["patch_id"] = _zi["patch_id"]
+
     # rozszczepiony slot spoza banku (samotny -U jak F17→=BOX+BF-U2
     # na PS011871): brak krawędzi elementu między kołkami — oba kołki
     # są ślepymi końcami i śledzenie nie dochodzi do baterii za
@@ -11398,7 +11447,10 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                         "path": [h_pin,
                                  _wire_hop(bdev, "", sib_dev,
                                            sib_pin,
-                                           {"patch_id": bar.get("patch_id") or 0})],
+                                           {"_internal": "busbar",
+                                            "_internal_label": lbl,
+                                            "_bar_holder": bh,
+                                            "patch_id": bar.get("patch_id") or 0})],
                         "via_fuse": False, "via_relay": False,
                         "shared": 0})
             else:
@@ -12213,6 +12265,49 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             for hv in (cm.get("halves") or {}).values():
                 hv["desc"] = _strip_holder_rating_text(hv.get("desc"))
 
+    # ── wycofywanie pętli w ścieżkach końców: szyna w grafie + synteza
+    # pinów zapytania potrafią złożyć ścieżkę z oscylacją (ZW→RT10→ZW),
+    # bo BFS z odczepu schodzi z powrotem do szyny, która jest już
+    # w prefiksie syntezy. Pętla w grafie nieskierowanym jest zawsze
+    # redundantna — wycięcie jej zachowuje ciągłość krawędzi.
+    def _excise_path_loops(path):
+        if not path:
+            return path
+        out = list(path)
+        for _guard in range(40):
+            nodes = [(out[0].get("from") or "", out[0].get("from_pin") or "")]
+            for h in out:
+                nodes.append((h.get("to") or "", h.get("to_pin") or ""))
+            seen, cut = {}, None
+            for i, n in enumerate(nodes):
+                if n in seen:
+                    cut = (seen[n], i)
+                    break
+                seen[n] = i
+            if not cut:
+                return out
+            a, b = cut
+            out = out[:a] + out[b:]
+        return out
+
+    for _ld in loads_out:
+        for _p in (_ld.get("pins") or []):
+            for _key in ("ends", "ext_ends"):
+                _es = _p.get(_key) or []
+                for _e in _es:
+                    if _e.get("path"):
+                        _e["path"] = _excise_path_loops(_e["path"])
+                # deduplikacja końców po wycięciu pętli — przebiegi
+                # zwykły/deep odkrywają te same końce różnymi śladami
+                if _es:
+                    _ded = {}
+                    for _e in _es:
+                        _ek = ( (_e.get("device") or ""), (_e.get("pin") or ""))
+                        if (_ek not in _ded
+                                or len(_e.get("path") or []) < len(_ded[_ek].get("path") or [])):
+                            _ded[_ek] = _e
+                    _p[_key] = list(_ded.values())
+
     # ── 4c. Ścieżka główna: para końców-kotwic o rozłącznych śladach ────
     # Dwa końce (np. AKU1:+ przez styk K1 i A359 przez szynę AUX) mają
     # ścieżki wychodzące z tego samego nasiona — złożone przez wspólny
@@ -12284,6 +12379,17 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             _pin = loads_out[c[1]]["pins"][c[2]]
             _pin.setdefault("ext_ends", []).append(ne)
             cands.append((ne, c[1], c[2], len(_pin["ext_ends"]) - 1, True))
+        # ten sam koniec bywa odkryty kilkoma przebiegami (zwykły + deep
+        # z innymi limitami) — duplikaty wypychały z selekcji końce słabsze
+        # rangą (FR10 przy F3) i para przez zapytany element nie mogła
+        # powstać; zostawiamy najkrótszą ścieżkę dla danego końca
+        _seen_end = {}
+        for c in cands:
+            _ek = (c[0].get("clean"), c[0].get("pin"), c[1], c[2])
+            if _ek not in _seen_end or len(c[0]["path"]) < len(_seen_end[_ek][0]["path"]):
+                _seen_end[_ek] = c
+        cands = sorted(_seen_end.values(),
+                       key=lambda c: len(c[0]["path"]))
         cands.sort(key=lambda c: (_anchor_rank(c[0]), len(c[0]["path"])))
         sel = cands[:12]
         for c in cands[12:]:
@@ -12318,6 +12424,29 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             if (len(_sld.get("pins") or []) == 2
                     and re.search(r"\bdiod", _series_txt0, re.IGNORECASE)):
                 _series_li.add(_sli)
+            # element topikowy z parowania terms (oprawka nieobecna
+            # w raporcie) też jest szeregowym elementem 2-pinowym: bez
+            # tego para zasilanie↔zasilanie przez własne piny jest
+            # odrzucana (w grafie jest krawędź terminal↔terminal, nie
+            # pin↔pin elementu) i obwód główny skleja obce gałęzie
+            # wspólnej szyny zamiast przejść przez zapytany bezpiecznik.
+            if (len(_sld.get("pins") or []) == 2
+                    and _CIRCUIT_FUSE_RE.match(
+                        clean_device_code(_sld.get("device") or "") or "")):
+                _series_li.add(_sli)
+
+        # urządzenia zapytania — para sklejona z odnóg, która w ogóle nie
+        # przechodzi przez zapytany element (np. dwie gałęzie tej samej
+        # szyny: bateria→ZW→obcy bezpiecznik), to nie obwód zapytanego
+        # urządzenia, tylko artefakt wspólnego zasilania — degradowana
+        # w rankingu par; wygrywa tor prowadzący przez seed.
+        _seed_devs = {ld.get("device") or "" for ld in loads_out[:3]}
+        def _touches_seed(hops):
+            for h in hops:
+                if ((h.get("from") or "") in _seed_devs
+                        or (h.get("to") or "") in _seed_devs):
+                    return True
+            return False
 
         found = []
         for i, ca0 in enumerate(sel):
@@ -12382,7 +12511,10 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                                            or na[L - 1][0]) in block_cleans)
                 series_pen = int(ca[1] == cb[1] and ca[1] in _series_li
                                  and ca[2] == cb[2])
-                score = (series_pen, blk_split, _anchor_rank(a) + _anchor_rank(b),
+                seed_miss = int(bool(_seed_devs - {""})
+                                and not _touches_seed(hops))
+                score = (series_pen, seed_miss, blk_split,
+                         _anchor_rank(a) + _anchor_rank(b),
                          len(a["path"]) + len(b["path"]))
                 found.append((score, hops, ca, cb))
         found.sort(key=lambda f: f[0])

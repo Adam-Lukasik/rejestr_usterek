@@ -342,6 +342,26 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
   FH1:2 → przewód 405 → X295 → A15); bez tego rysowała się tylko strona
   wejściowa. Dla pinu-'feed' downEnd = ends[0] (uporządkowane wg
   istotności), dla 'other' — preferencja role 'load'.
+- Szyny wykryte wektorowo (`bars` z `_ps_fuse_rails`) materializują się
+  w grafie ZAWSZE w `_circuit_extend_adjacency` jako węzeł-hub ZW z
+  krawędziami 'busbar' do wszystkich odczepów — nie tylko przy zapytaniu
+  o bezpiecznik-członek (wcześniej tor np. F22 uciekał przez cudzy F3 do
+  ładowarki, bo miedziana szyna +BSI nie istnieje w raporcie połączeń;
+  poprawny tor: G1→RT6→przewód 245→RT8→ZW→RT128→FH22/F22). Węzeł ZW jest
+  przelotowy w trace jak SZYNA. Konsekwencje w `trace_circuit`:
+  wycofywanie pętli w ścieżkach końców (podwójna reprezentacja szyny —
+  graf + synteza query-time — dawała cykle ZW→RT→ZW; pętla jest wycinana
+  zamiast przerywać ścieżkę), deduplikacja identycznych końców przed
+  cięciem sel[:12] (zduplikowane końce terminali wypychały np. FR10),
+  degradacja par nieprzechodzących przez zapytane urządzenie
+  (`_touches_seed` — główny tor F22 musi iść przez F22, nie przez obce
+  ogniwo szyny), elementy -F z parowania `terms` traktowane jak elementy
+  szeregowe (`_series_li`) — pary supply↔supply przez własne piny są
+  legalne (F3: bateria→szyna→F3→ładowarka). Przeskoki syntezy query-time
+  ZW→pin rodzeństwa niosą `internal='busbar'` (bez tego walidator
+  zgłaszał EDGE-UNSUPPORTED). PS012056 = seria na schematach PS012055
+  (w KB nie ma 055 — ten sam projekt, inny numer serii). Testy:
+  `test_circuit_invariants.py` (0 ERROR) + `test_circuit_main_path.py`.
 - Zestawienie bezpieczników (`get_ps_fuses`) ma własne parowanie geometrią
   (`_pdf_geometry_candidates` + głosowanie między arkuszami + tekstowe
   `_pdf_holder_candidates`). `_resolve_dev_label` przy remisie kandydatów
