@@ -533,6 +533,44 @@ Wersja wielojęzykowa: `SUPPORTED_LANGS = ("pl", "en", "de")`, tłumaczenia w
 - Test UI bez klikania: headless Edge + CDP (node 22 ma globalny WebSocket),
   `openAiDiagnosisModal({projekt, default_query})`, zrzut `Page.captureScreenshot`.
 
+## Granica pojazdu bazowego w torach zasilania (Mercedes Sprinter 2×AKU)
+
+- Sprinter w wersji z dwoma akumulatorami ma FABRYCZNIE: oba akumulatory
+  (CHASS i AUX), skrzynkę rozdzielczą na plusie AUX z bezpiecznikami 150A MIDI
+  oraz przewód minus-AUX→masa. Zabudowa NIE dokłada własnego akumulatora,
+  tylko dołącza się oczkami -RT do fabrycznych punktów — dlatego tych
+  elementów nie ma w BOM ani w raporcie połączeń (PS012056: G3 zero przewodów,
+  brak AUX GND, bezpieczniki 150A tylko jako oprawki FH2-FH14 "1 pos: Midi").
+- Sygnatury w danych: przewody oczko→oczko urywające się na granicy zabudowy
+  (50 "CHASS" RT9↔RT10 — nazwa myląca, funkcje BOM obu zacisków to "AUX
+  Battery"; RT10 to zacisk bezpiecznikowy MIDIVAL M5 na plusie AUX);
+  lokalizacja =HLT+FSI (RT22, K9) to strefa fabrycznej skrzynki.
+- IMPLEMENTACJA (13.12.2026): `base_vehicle_iface()` w zuken_service —
+  klasyfikator końcówek granicy pojazdu bazowego: 'battery' (funkcja BOM
+  "AUX/CHASS Battery"), 'factory_fuse' (artykuł MIDIVAL/fuse terminal),
+  'factory_feed' (funkcja/sygnał zaczyna się od AUX/CHASS + przekrój ≥16 mm²;
+  uwaga: dotyczy CAŁEGO przewodu, więc oba końce pary oczko-oczko są ciszone,
+  także strona zabudowy jak RT12 inwertera — decyzja Adama: to nie szum,
+  ale akceptowalne, bo montaż oczywisty). D02 w audycie je wyklucza
+  (wymagało cross_section w ctx.connections); trace_circuit dokłada
+  `base_vehicle` do końców -RT, UI badge 🚐 (js.zuken.baseVehicle.*).
+  Znane braki: "AUX - Main switch" (przewody 271/272 przy fabryczno-
+  zabudowym S2) też łapie się w factory_feed — zamortyzowane tym, że
+  fuse rails i tak wykluczają te zaciski.
+
+- IMPLEMENTACJA (13.12.2026): `base_vehicle_iface()` w zuken_service —
+  klasyfikator końcówek granicy pojazdu bazowego: 'battery' (funkcja BOM
+  "AUX/CHASS Battery"), 'factory_fuse' (artykuł MIDIVAL/fuse terminal),
+  'factory_feed' (funkcja/sygnał zaczyna się od AUX/CHASS + przekrój ≥16 mm²;
+  uwaga: dotyczy CAŁEGO przewodu, więc oba końce pary oczko-oczko są ciszone,
+  także strona zabudowy jak RT12 inwertera — decyzja Adama: to nie szum,
+  ale akceptowalne, bo montaż oczywisty). D02 w audycie je wyklucza
+  (wymagało cross_section w ctx.connections); trace_circuit dokłada
+  `base_vehicle` do końców -RT, UI badge 🚐 (js.zuken.baseVehicle.*).
+  Znane braki: "AUX - Main switch" (przewody 271/272 przy fabryczno-
+  zabudowym S2) też łapie się w factory_feed — zamortyzowane tym, że
+  fuse rails i tak wykluczają te zaciski.
+
 ## Kontrola schematów — świeżość skanu
 
 - `run_scan` zapisuje meta skanu w `app_state` klucz `audit_scan:<PS>` (JSON

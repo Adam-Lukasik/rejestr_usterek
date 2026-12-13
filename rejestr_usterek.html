@@ -13878,6 +13878,7 @@ function circuitEndHtml(e) {
   if (e.cust) metaBits.push('⚑ ' + escapeHtml(t('js.zuken.custSplice')));
   if (e.arrow === 'out') metaBits.push('⇲ ' + escapeHtml(t('js.zuken.arrowOut')));
   else if (e.arrow === 'in') metaBits.push('⇱ ' + escapeHtml(t('js.zuken.arrowIn')));
+  if (e.base_vehicle) metaBits.push('🚐 ' + escapeHtml(t('js.zuken.baseVehicle.' + e.base_vehicle)));
   if (e.module_supply && e.module_supply.fuse) {
     const ms = e.module_supply;
     let msTxt = ms.fuse + (ms.rating ? ' ' + ms.rating : '');

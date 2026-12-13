@@ -288,6 +288,19 @@ else:
     check("PS012056/X192: usterka X155 NIE wyciągana na obcym obwodzie",
           not any("X155" in (h.get("devices") or []) for h in _ch192),
           str([(h.get("devices"), h.get("tier")) for h in _ch192])[:160])
+    # granica pojazdu bazowego: oczko na plusie AUX i fabryczna sieć
+    _rt10 = trace("PS012056", "RT10") or {}
+    _e10 = {e.get("clean"): e for l in (_rt10.get("loads") or [])
+            for pp in l.get("pins") or [] for e in pp.get("ends") or []}
+    check("PS012056/RT10: koniec RT9 jako biegun akumulatora (battery)",
+          (_e10.get("RT9") or {}).get("base_vehicle") == "battery",
+          str((_e10.get("RT9") or {}).get("base_vehicle")))
+    _rt12 = trace("PS012056", "RT12") or {}
+    _e12 = {e.get("clean"): e for l in (_rt12.get("loads") or [])
+            for pp in l.get("pins") or [] for e in pp.get("ends") or []}
+    check("PS012056/RT12: koniec RT22 jako fabryczna sieć (factory_feed)",
+          (_e12.get("RT22") or {}).get("base_vehicle") == "factory_feed",
+          str((_e12.get("RT22") or {}).get("base_vehicle")))
 
 probe2 = trace(PS2, "F27")
 if not (probe2 and probe2.get("ok") and probe2.get("loads")):

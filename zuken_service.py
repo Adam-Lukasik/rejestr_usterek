@@ -11944,6 +11944,45 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
                     e["plug"] = {"clean": prev["from_clean"],
                                  "label": f'{lbl["module"]} {rng}'.strip()}
 
+    # ── 3c. Granica pojazdu bazowego: końcowe zaciski -RT przy fabrycznym
+    # osprzęcie (akumulatory, dystrybutor MIDI, sieć AUX/CHASS) — tor nie
+    # "urywa się", tylko wchodzi do osprzętu spoza schematu zabudowy
+    try:
+        _rt_ends = []
+        for ld in loads_out:
+            for pin in ld.get("pins") or ():
+                for e in pin.get("ends") or ():
+                    if _CIRCUIT_RT_RE.match(e.get("clean") or ""):
+                        _rt_ends.append(e)
+        if _rt_ends:
+            _bvconn = get_db()
+            try:
+                _bvcur = _bvconn.cursor()
+                _bci, _bbi = _ps_project_ids(_bvcur, ps_code)
+                _bvinfo = {}
+                if _bbi:
+                    _ph = ",".join("?" for _ in _bbi)
+                    for _r in _bvcur.execute(
+                            "SELECT d.device_clean, d.function, i.description"
+                            " FROM zuken_bom_devices d"
+                            " JOIN zuken_bom_items i ON i.id = d.bom_item_id"
+                            " WHERE i.project_id IN (" + _ph + ")", _bbi):
+                        if _r[0] and _r[0] not in _bvinfo:
+                            _bvinfo[_r[0]] = (_r[1] or "", _r[2] or "")
+            finally:
+                _bvconn.close()
+            for e in _rt_ends:
+                fn, desc = _bvinfo.get(e["clean"], ("", ""))
+                _last = (e.get("path") or [None])[-1] or {}
+                bv = base_vehicle_iface(
+                    fn or e.get("function") or "", desc,
+                    _last.get("signal_name") or _last.get("signal") or "",
+                    _last.get("cross_section") or "")
+                if bv:
+                    e["base_vehicle"] = bv
+    except Exception as _bve:
+        print(f"[TRACE] base vehicle iface: {_bve}")
+
     evpss_out = None
     if evpss:
         code = evpss.get("code") or ""
@@ -12462,6 +12501,31 @@ def _trace_circuit_impl(ps_code, query, lang="pl"):
             "more_signals": more_signals, "conn_meta": conn_meta,
             "circuit_history": _circuit_defect_history(ps_code, loads_out, main_path, lang=lang),
             "reworks": reworks, "alternates": alternates[:8]}
+
+
+_BASEVEH_BATTERY_RE = re.compile(r"^(?:AUX|CHASS)(?:\s+|-)Battery\b", re.I)
+_BASEVEH_FEED_RE = re.compile(r"^(?:AUX|CHASS)(?:\s*-|\s*$)", re.I)
+_BASEVEH_FUSETERM_RE = re.compile(r"MIDIVAL|fuse\s*terminal", re.I)
+
+
+def base_vehicle_iface(function="", desc="", signal_name="", cross_section=""):
+    """Końcówka na granicy pojazdu bazowego — fabryczny osprzęt zepfy
+    (Sprinter 2×AKU: akumulatory, dystrybutor z bezpiecznikami 150A MIDI,
+    sieć AUX/CHASS), którego nie ma w BOM ani raporcie, bo nie jest
+    częścią zabudowy. Zwraca 'battery'/'factory_fuse'/'factory_feed' lub None."""
+    fn = (function or "").strip()
+    if _BASEVEH_BATTERY_RE.search(fn):
+        return "battery"
+    if _BASEVEH_FUSETERM_RE.search(desc or ""):
+        return "factory_fuse"
+    try:
+        cs = float(str(cross_section or "").replace(",", ".") or 0)
+    except (ValueError, TypeError):
+        cs = 0.0
+    if cs >= 16 and (_BASEVEH_FEED_RE.match(fn) or
+                     _BASEVEH_FEED_RE.match((signal_name or "").strip())):
+        return "factory_feed"
+    return None
 
 
 _DEFECT_DEV_RE = re.compile(

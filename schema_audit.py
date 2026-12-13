@@ -571,7 +571,7 @@ class Ctx:
                 return []
             ph = ",".join("?" * len(self.conn_ids))
             return [dict(r) for r in self.cur.execute(f"""
-                SELECT from_device, from_pin, to_device, to_pin, wire_number, signal, signal_name, wire_color
+                SELECT from_device, from_pin, to_device, to_pin, wire_number, signal, signal_name, wire_color, cross_section
                 FROM zuken_connections WHERE project_id IN ({ph}) ORDER BY id;""", self.conn_ids)]
         return self._memo("conns", f)
 
@@ -779,6 +779,15 @@ def det_dangling_terminal(ctx):
         # masowy — oczko jest przykręcane do elementu nadwozia, więc brak
         # drugiego końca w raporcie to cecha konstrukcji, nie błąd danych
         if _is_pe_gnd_wire(row, bom):
+            continue
+        # granica pojazdu bazowego: oczko na fabrycznym akumulatorze/
+        # bezpieczniku MIDI albo gruby przewód fabrycznej sieci AUX/CHASS —
+        # elementów fabrycznych nie da się domodelować (nie są w zabudowie),
+        # więc brak przypisania montażu jest cechą, nie błędem danych
+        if zs.base_vehicle_iface((bom or {}).get("function") or "",
+                                 (bom or {}).get("description") or "",
+                                 row.get("signal_name") or row.get("signal") or "",
+                                 row.get("cross_section")):
             continue
         cand, conf, cpin = None, None, ""
         if sch:
