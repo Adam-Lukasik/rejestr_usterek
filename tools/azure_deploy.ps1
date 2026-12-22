@@ -1,4 +1,4 @@
-# azure_deploy.ps1 — aktualizacja serwera Rejestru Usterek w Azure Container Apps.
+﻿# azure_deploy.ps1 — aktualizacja serwera Rejestru Usterek w Azure Container Apps.
 # Buduje paczkę serwerową, buduje obraz w ACR (zdalnie, bez lokalnego Dockera)
 # i przełącza Container App na nowy obraz.
 #
@@ -28,7 +28,10 @@ if ($LASTEXITCODE -ne 0) { throw "build_server_pack nie powiódł się" }
 Write-Host "[3/4] Budowa obrazu w ACR (tag $TAG)..." -ForegroundColor Cyan
 $env:PYTHONUTF8 = "1"
 Push-Location "$ROOT\build\server\rejestr_usterek_serwer"
-az acr build -r acrrejestradam -t "rejestr-usterek:$TAG" -f Dockerfile.azure . *> "$env:TEMP\acr-build.log" 2>&1
+# --no-wait: klient az wywala się na kodowaniu cp1250 przy streamingu logów
+# builda (colorama/konsola Windows) — bez streamingu build leci w chmurze,
+# a my czekamy pętlą weryfikacji tagu poniżej
+az acr build -r acrrejestradam -t "rejestr-usterek:$TAG" -f Dockerfile.azure --no-wait . *> "$env:TEMP\acr-build.log" 2>&1
 Pop-Location
 # weryfikacja: tag musi istnieć (klient mógł paść na logowaniu mimo sukcesu builda)
 Start-Sleep 10
