@@ -37,8 +37,13 @@ Dwie zapory KB: klient `"SYNC": {"KB_ENABLED": false}` + serwer `RU_KB_HUB_DISAB
 ### Aktualizacja serwera (nowa wersja kodu)
 
 ```
-powershell -File tools\azure_deploy.ps1
+powershell -ExecutionPolicy Bypass -File tools\azure_deploy.ps1
 ```
+
+(Bypass — polityka wykonywania blokuje skrypty na czystym Windows; skrypt ma BOM
+UTF-8, bez niego PS 5.1 czyta polskie znaki jako cp1250 i parser pada. Build ACR
+leci z `--no-wait` — streaming logów az cli wywala się na cp1250/colorama,
+skrypt czeka pętlą weryfikacji tagu.)
 
 Skrypt: buduje paczkę serwerową → `az acr build` (obraz w chmurze, bez lokalnego
 Dockera) → `az containerapp update` → weryfikacja `/api/version`.
