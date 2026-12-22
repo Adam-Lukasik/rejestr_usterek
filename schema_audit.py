@@ -176,9 +176,13 @@ AUDIT_MSG = {
     # D10
     "busbar_unmodeled.title": {"pl": "Zwora {members} bez połączenia elektrycznego", "en": "Bus bar {members} without an electrical connection", "de": "Brücke {members} ohne elektrische Verbindung"},
     "busbar_unmodeled.desc": {
-        "pl": "Szyna/zwora łącząca {members} jest narysowana tylko grafiką (prostokąt/linia) albo wynika z brakującego terminala — raport połączeń jej nie zawiera. Asystent odtwarza ją z geometrii PDF. Uchwyt: {holder}. Odczepy: {taps}.",
-        "en": "The bus bar/jumper joining {members} is drawn only as graphics (rectangle/line) or follows from a missing terminal — the connection report does not contain it. The assistant rebuilds it from the PDF geometry. Holder: {holder}. Taps: {taps}.",
-        "de": "Die Schiene/Brücke zwischen {members} ist nur grafisch gezeichnet (Rechteck/Linie) oder ergibt sich aus einem fehlenden Anschluss — der Verbindungsbericht enthält sie nicht. Der Assistent rekonstruiert sie aus der PDF-Geometrie. Halter: {holder}. Abgriffe: {taps}."},
+        "pl": "Szyna/zwora łącząca {members} jest narysowana tylko grafiką (prostokąt/linia) albo wynika z brakującego terminala — raport połączeń jej nie zawiera.{bom} Asystent odtwarza ją z geometrii PDF. Uchwyt: {holder}. Odczepy: {taps}.",
+        "en": "The bus bar/jumper joining {members} is drawn only as graphics (rectangle/line) or follows from a missing terminal — the connection report does not contain it.{bom} The assistant rebuilds it from the PDF geometry. Holder: {holder}. Taps: {taps}.",
+        "de": "Die Schiene/Brücke zwischen {members} ist nur grafisch gezeichnet (Rechteck/Linie) oder ergibt sich aus einem fehlenden Anschluss — der Verbindungsbericht enthält sie nicht.{bom} Der Assistent rekonstruiert sie aus der PDF-Geometrie. Halter: {holder}. Abgriffe: {taps}."},
+    "busbar_unmodeled.bom": {
+        "pl": " Zwora jest osadzona w BOM jako art. {article} ({desc}) — brakuje tylko zamodelowania połączeń elektrycznych.",
+        "en": " The bus bar is placed in the BOM as art. {article} ({desc}) — only the electrical connections are not modeled.",
+        "de": " Die Brücke ist in der Stückliste als Art. {article} ({desc}) platziert — es fehlen nur die elektrischen Verbindungen."},
     "busbar_unmodeled.fix": {"pl": "Zamodelować zworę {members} jako połączenie elektryczne (przewód/mostek/bus-bar z pinami) w E3.", "en": "Model the bus bar {members} as an electrical connection (wire/jumper/bus bar with pins) in E3.", "de": "Brücke {members} in E3 als elektrische Verbindung modellieren (Leitung/Brücke/Sammelschiene mit Pins)."},
     # D11
     "fuse_holder_unlinked.title": {"pl": "{fuse} w oprawce {holder} — brak powiązania w E3", "en": "{fuse} in holder {holder} — no link in E3", "de": "{fuse} im Halter {holder} — keine Verknüpfung in E3"},
@@ -1163,6 +1167,61 @@ def _loc_for_devices(ctx, devs, pad=40):
     return device_location(ctx, devs[0])
 
 
+def _bar_report_connected(ctx, member_devs, holder_dev=""):
+    """Czy zwora jest już zamodelowana elektrycznie w raporcie połączeń.
+    Test A: uchwyt -U zwory ma wiersze w raporcie (nowy styl — zwora jako
+    urządzenie z pinami). Test B: członkowie zwory osiągalni raportowo
+    między sobą w ≤4 przeskokach (bezpośredni mostek / piny zwory).
+    Pass wektorowy wykrywa prostokąt szyny niezależnie od zamodelowania —
+    bez tego testu zwory zamodelowane elektrycznie dawałyby fałszywe
+    zgłoszenia."""
+    nb = ctx.neighbours
+    if holder_dev:
+        hcl = zs.clean_device_code(holder_dev) or ""
+        if any(dev == holder_dev or (hcl and zs.clean_device_code(dev) == hcl)
+               for (dev, _p) in nb):
+            return True
+    member_clean = {}
+    for d in member_devs:
+        cl = zs.clean_device_code(d) or ""
+        if cl:
+            member_clean.setdefault(cl, set()).add(d)
+    if len(member_clean) < 2:
+        # jeden członek — sprawdzamy, czy w ogóle siedzi w raporcie po
+        # stronie zwory nie da się; zostaje decyzja geometryczna
+        return False
+    starts = {}
+    for (dev, pin) in nb:
+        cl = zs.clean_device_code(dev) or ""
+        if cl in member_clean:
+            starts[(dev, pin)] = cl
+    if len(set(starts.values())) < 2:
+        return False
+    # multi-source BFS do 4 przeskoków; trafienie węzła INNEGO członka
+    # niż źródło = członkowie połączeni raportowo
+    from collections import deque
+    q = deque()
+    seen_bfs = {}
+    for node, cl in starts.items():
+        q.append((node, cl, 0))
+        seen_bfs[node] = cl
+    while q:
+        (dev, pin), src, depth = q.popleft()
+        if depth >= 4:
+            continue
+        for (nd, np_) in (nb.get((dev, pin)) or {}):
+            cl = zs.clean_device_code(nd) or ""
+            if cl in member_clean and cl != src:
+                return True
+            key = (nd, np_)
+            if key not in seen_bfs:
+                seen_bfs[key] = src
+                q.append((key, src, depth + 1))
+            elif seen_bfs[key] != src and cl in member_clean:
+                return True
+    return False
+
+
 def det_busbar_unmodeled(ctx):
     """D10: zwora/szyna bezpieczników narysowana grafiką (prostokąt/linia)
     albo wynikająca z brakującego terminala — brak połączenia w raporcie."""
@@ -1178,6 +1237,24 @@ def det_busbar_unmodeled(ctx):
             full = [term.rsplit("-", 1)[0] + "-" + m if "-" in term else m for m in members]
             devs = [s[0] for s in (b.get("sibs") or [])]
             loc_devs = [d for d in ([next((x["device_code"] for x in ctx.bom_by_clean.get(fc) or []), None)] + devs) if d]
+            # zwora zamodelowana elektrycznie (nowy styl: -U zwory z pinami
+            # w raporcie albo raportowa ścieżka między członkami) — geometria
+            # wykrywa prostokąt niezależnie, bez weryfikacji byłby to
+            # fałszywy alarm
+            if _bar_report_connected(ctx, full, b.get("holder") or ""):
+                continue
+            # zwora osadzona w BOM (artykuł bus-bar) — komunikat doprecyzowuje:
+            # część jest kupowana, brakuje tylko zamodelowania połączeń
+            bom_art, bom_desc = "", ""
+            hcl = zs.clean_device_code(b.get("holder") or "") or ""
+            if hcl:
+                hb = next((x for x in ctx.bom_by_clean.get(hcl) or []
+                           if (x.get("description") or "").upper().find("BUS-BAR") >= 0
+                           or (x.get("article_number") or "").replace(" ", "").startswith("AK602010")),
+                          None) or next(iter(ctx.bom_by_clean.get(hcl) or []), None)
+                if hb:
+                    bom_art = hb.get("article_number") or ""
+                    bom_desc = _short_desc(hb.get("description") or "", 60)
             sugg = {"kind": "patch", "confidence": "medium",
                     "payload": {"kind": "busbar",
                                 "members": [{"fuse": m, "pin": pin or "1",
@@ -1187,7 +1264,8 @@ def det_busbar_unmodeled(ctx):
                                 "node": node}}
             out.append(_f(f"D10|{node}", "busbar_unmodeled", "busbar_unmodeled",
                           {"members": " ↔ ".join(f"{m}:{pin}" for m in members), "holder": b.get("holder") or "",
-                           "taps": ", ".join(b.get("taps") or [])},
+                           "taps": ", ".join(b.get("taps") or []),
+                           "bom_article": bom_art, "bom_desc": bom_desc},
                           devices=loc_devs + ([b["holder"]] if b.get("holder") else []),
                           location=_loc_for_devices(ctx, loc_devs or full),
                           evidence={"bar": b, "fuse": fc}, workaround="heuristic",
@@ -1205,6 +1283,10 @@ def det_busbar_unmodeled(ctx):
         if rail_dev in seen:
             continue
         seen.add(rail_dev)
+        # sloty już połączone raportowo (wspólny terminal / zwora z
+        # pinami) — szyna jest zamodelowana, zgłoszenie byłoby fałszywe
+        if _bar_report_connected(ctx, [m["slot"] for m in members]):
+            continue
         parts = []
         for m in members:
             us = usplit.get(m["slot"]) or {}
@@ -2214,6 +2296,10 @@ def render_issue(d, lang="pl"):
         elif key == "pdf_report_label":
             n = params.get("near") or ""
             p["near"] = amsg("pdf_report_label.near", lang, near=n) if n else ""
+        elif key == "busbar_unmodeled":
+            art = params.get("bom_article") or ""
+            p["bom"] = amsg("busbar_unmodeled.bom", lang, article=art,
+                            desc=params.get("bom_desc") or "") if art else ""
         d["title_r"] = amsg(f"{key}.title", lang, **p)
         d["description_r"] = amsg(f"{key}.desc", lang, **p)
         fk = f"{key}.fix"

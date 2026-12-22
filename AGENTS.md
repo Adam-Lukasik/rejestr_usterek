@@ -623,6 +623,17 @@ listy poprawek dla inżyniera E3. Nowy widok „Kontrola schematów"
   pomijana przez `_is_pe_gnd_wire` (kolor GNYE/YE-GN albo słowo
   PE/GND/GROUND/EARTH/MASSE/MASA w sygnale/funkcji; `wire_color` jest w
   `Ctx.connections` właśnie dla tego).
+- **D10 busbar_unmodeled**: pass wektorowy wykrywa prostokąt szyny czysto
+  geometrycznie — bez weryfikacji raportu zgłaszałby też zwory zamodelowane
+  elektrycznie. `_bar_report_connected` tłumi zgłoszenie gdy: (A) uchwyt -U
+  zwory ma wiersze w raporcie (porównanie full albo clean — holder bywa bez
+  prefiksu lokalizacji jak '-U210') albo (B) członkowie osiągalni raportowo
+  w ≤4 przeskokach (multi-source BFS po `Ctx.neighbours`, trafienie INNEGO
+  członka = połączeni). W BOM zwora bywa osadzona mimo braku zamodelowania
+  (część kupowana, rysowana grafiką — Walia miksuje stary/nowy styl) —
+  wtedy `bom_article`/`bom_desc` w params i zdanie `busbar_unmodeled.bom`
+  w opisie przez preprocessing `render_issue` (klucz `{bom}` w desc,
+  zawsze ustawiany — inaczej format pada na starych zgłoszeniach).
 - **D14 pinout_missing**: `_conn_face_family()` to PORT predykatu
   `connFaceLayout()` z frontendu (rodziny złączy) — przy dodawaniu rodziny
   w JS trzeba zaktualizować tutaj, inaczej fałszywe 'missing'. Grupuje po
